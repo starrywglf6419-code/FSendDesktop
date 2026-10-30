@@ -81,6 +81,7 @@ public class MessageItem
     [JsonPropertyName("formattedDate")] public string? FormattedDate { get; set; }
     [JsonPropertyName("uploadFinished")] public bool? UploadFinished { get; set; }
     [JsonPropertyName("remotePath")] public string? RemotePath { get; set; }
+    [JsonPropertyName("path")] public string? RemoteFilePath { get; set; }   // 服务器端文件实际位置
 
     // XAML 绑定辅助
     [System.Text.Json.Serialization.JsonIgnore]

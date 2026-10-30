@@ -95,8 +95,10 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 操作栏 -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+            <!-- 操作栏（窗口过窄时可横向滚动） -->
+            <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+                          HorizontalScrollBarVisibility="Hidden">
+            <StackPanel Orientation="Horizontal" Spacing="6">
                 <Button x:Name="UploadButton" Click="Upload_Click" Style="{StaticResource CoralButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE898;" FontSize="14" />
@@ -134,6 +136,7 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
+            </ScrollViewer>
 
             <!-- 内容 -->
             <Grid Grid.Row="2">
@@ -149,6 +152,9 @@
                                     <Grid Height="62">
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="36"
                                                   Foreground="{ThemeResource AppAccentBrush}" />
+                                        <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
+                                               Stretch="Uniform" MaxHeight="62" MaxWidth="88"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Grid>
                                     <TextBlock Text="{x:Bind Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
                                                TextWrapping="Wrap" FontSize="12" Height="30"

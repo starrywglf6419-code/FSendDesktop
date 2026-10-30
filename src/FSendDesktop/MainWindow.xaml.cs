@@ -18,7 +18,39 @@ public sealed partial class MainWindow : Window
         ApplyTheme(AppSettings.ThemeMode);
         RootFrame.Navigate(typeof(Views.ConnectPage));
         Nav.SelectionChanged += Nav_SelectionChanged;
+        DeviceSession.GlobalStatusChanged += OnGlobalStatus;
     }
+
+    private bool _connBarDismissed;
+
+    private void OnGlobalStatus(string message, bool connected)
+    {
+        App.UiQueue?.TryEnqueue(() =>
+        {
+            if (connected)
+            {
+                _connBarDismissed = false;
+                ConnBar.Title = message;
+                ConnBar.Message = "";
+                ConnBar.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success;
+                ConnBar.IsOpen = true;
+                // 成功提示 3 秒后自动收起
+                var t = DispatcherQueue.CreateTimer();
+                t.Interval = TimeSpan.FromSeconds(3);
+                t.Tick += (_, _) => { if (connected && ConnBar.Severity == Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success) ConnBar.IsOpen = false; };
+                t.Start();
+            }
+            else if (!_connBarDismissed)
+            {
+                ConnBar.Title = "连接状态";
+                ConnBar.Message = message;
+                ConnBar.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning;
+                ConnBar.IsOpen = true;
+            }
+        });
+    }
+
+    private void ConnBar_Closed(InfoBar sender, object args) => _connBarDismissed = true;
 
     /// <summary>应用主题（light/dark/system）。</summary>
     public static void ApplyTheme(string mode)

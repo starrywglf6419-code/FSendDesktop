@@ -21,6 +21,9 @@ public sealed class DeviceSession : IDisposable
     public event Action<long>? MessageDeleted;
     public event Action? MessagesCleared;
 
+    /// <summary>全局连接状态广播（供主窗口 InfoBar）：消息 + 是否已连接。</summary>
+    public static event Action<string, bool>? GlobalStatusChanged;
+
     public bool IsConnected { get; private set; }
 
     private DeviceSession(DeviceCandidate device, DeviceInfoResult info)
@@ -41,6 +44,7 @@ public sealed class DeviceSession : IDisposable
         session.StartWebSocket();
         Current?.Dispose();
         Current = session;
+        GlobalStatusChanged?.Invoke($"已连接 {info.DeviceName}", true);
         return session;
     }
 
@@ -56,7 +60,12 @@ public sealed class DeviceSession : IDisposable
                 id => MessageDeleted?.Invoke(id),
                 () => MessagesCleared?.Invoke(),
                 _ => { },
-                ok => { IsConnected = ok; ConnectedChanged?.Invoke(ok); },
+                ok =>
+                {
+                    IsConnected = ok;
+                    ConnectedChanged?.Invoke(ok);
+                    if (!ok) GlobalStatusChanged?.Invoke($"与 {Info?.DeviceName ?? Device.Name} 的连接断开，正在重连…", false);
+                },
                 cts.Token);
         });
     }
@@ -122,7 +131,7 @@ public static class DeviceDiscoveryService
             if (!UrlGuard.IsAllowedDeviceUrl(baseUrl, out _)) return null;
             using var probe = new FSendClient(baseUrl);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(1500));
             var info = await probe.GetDeviceInfoAsync(timeout.Token);
             return info is { Code: 0 } ? info : null;
         }
@@ -149,7 +158,7 @@ public static class DeviceDiscoveryService
         }
 
         int done = 0;
-        using var gate = new SemaphoreSlim(48);
+        using var gate = new SemaphoreSlim(64);
         var tasks = targets.Select(async t =>
         {
             await gate.WaitAsync(ct);

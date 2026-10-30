@@ -32,16 +32,32 @@
         </Grid>
 
         <!-- 手动连接 -->
-        <Border Grid.Row="1" Background="{ThemeResource AppSurfaceBrush}"
-                BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
-                CornerRadius="{StaticResource CardRadius}" Padding="16">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <FontIcon Glyph="&#xE8F1;" Foreground="{ThemeResource AppAccentBrush}" />
-                <TextBox x:Name="ManualInput" PlaceholderText="手机地址，如 192.168.1.8:2333"
-                         Width="280" KeyDown="ManualInput_KeyDown" />
-                <Button Content="连接" Style="{StaticResource CoralButtonStyle}" Click="ManualConnect_Click" />
-            </StackPanel>
-        </Border>
+        <StackPanel Grid.Row="1" Spacing="6">
+            <Border x:Name="ConnectedCard" Visibility="Collapsed"
+                    Background="{ThemeResource AppAccentSoftBrush}"
+                    BorderBrush="{ThemeResource AppAccentBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource CardRadius}" Padding="14,8">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE8F1;" FontSize="15" Foreground="{ThemeResource AppAccentBrush}" />
+                        <TextBlock x:Name="ConnectedText" VerticalAlignment="Center" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppInkBrush}" />
+                    </StackPanel>
+                    <Button Content="断开" x:Name="DisconnectButton" Click="Disconnect_Click"
+                            HorizontalAlignment="Right" Padding="14,4" />
+                </Grid>
+            </Border>
+            <Border Background="{ThemeResource AppSurfaceBrush}"
+                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource CardRadius}" Padding="16">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <FontIcon Glyph="&#xE8F1;" Foreground="{ThemeResource AppAccentBrush}" />
+                    <TextBox x:Name="ManualInput" PlaceholderText="手机地址，如 192.168.1.8:2333"
+                             Width="280" KeyDown="ManualInput_KeyDown" />
+                    <Button Content="连接" Style="{StaticResource CoralButtonStyle}" Click="ManualConnect_Click" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
 
         <!-- 设备列表 -->
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">

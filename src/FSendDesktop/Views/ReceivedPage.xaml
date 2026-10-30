@@ -21,10 +21,11 @@
                            FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="0,2,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Spacing="6">
-                <Button x:Name="OpenFolderButton" Click="OpenFolder_Click" 
+                <Button x:Name="OpenFolderButton" Click="OpenFolder_Click" Style="{StaticResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="打开手机上的接收目录">
                     <FontIcon Glyph="&#xE838;" FontSize="14" />
                 </Button>
+                <Button Content="下载所选" Click="DownloadSelected_Click" IsEnabled="False" x:Name="DownloadButton" />
                 <Button Content="删除所选" Click="DeleteSelected_Click" IsEnabled="False" x:Name="DeleteButton" />
             </StackPanel>
         </Grid>

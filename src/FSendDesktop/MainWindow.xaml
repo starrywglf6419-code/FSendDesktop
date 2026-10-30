@@ -50,7 +50,12 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.Content>
-                <Frame x:Name="RootFrame" />
+                <Grid>
+                    <Frame x:Name="RootFrame" />
+                    <InfoBar x:Name="ConnBar" VerticalAlignment="Bottom" Margin="16,0,16,16"
+                             IsOpen="False" Severity="Informational" IsClosable="True"
+                             Closed="ConnBar_Closed" />
+                </Grid>
             </NavigationView.Content>
         </NavigationView>
     </Grid>

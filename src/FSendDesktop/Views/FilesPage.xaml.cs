@@ -28,6 +28,7 @@ public sealed partial class FilesPage : Page
     private List<FileItemVM>? _searchResults;
     private List<FileEntry> _clipboard = new();
     private bool _clipboardIsMove;
+    private readonly SemaphoreSlim _thumbGate = new(4);
 
     private static DeviceSession? Session => DeviceSession.Current;
 
@@ -78,6 +79,43 @@ public sealed partial class FilesPage : Page
         {
             ShowEmpty("加载位置失败：" + ex.Message);
         }
+    }
+
+    // ---------- 缩略图 ----------
+
+    private async void ThumbImage_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is not Image img) return;
+        if (args.NewValue is not FileItemVM vm || vm.IsFolder) return;
+        if (!FileIcons.IsImage(vm.Entry.Name) || Session is null) return;
+
+        var baseUrl = Session.Client.BaseUrl;
+        var path = vm.Entry.AbsolutePath;
+        var ts = vm.Entry.UpdateTimestamp;
+        img.Tag = path;
+        img.Source = null;
+        try
+        {
+            await _thumbGate.WaitAsync();
+            if (img.Tag as string != path) return;
+            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, path, ts, CancellationToken.None);
+            if (stream is null)
+            {
+                Log.Write("Thumb", $"加载失败 {path}");
+                return;
+            }
+            if (img.Tag as string != path) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            if (img.Tag as string == path) img.Source = bmp;
+        }
+        catch (Exception ex) { Log.Write("Thumb", $"异常 {path}: {ex.Message}"); }
+        finally { _thumbGate.Release(); }
+    }
+
+    private void ThumbImage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Image img) { img.Tag = null; img.Source = null; }
     }
 
     // ---------- 导航与加载 ----------
@@ -365,7 +403,8 @@ public sealed partial class FilesPage : Page
             if (single is not null)
             {
                 var target = UniquePath(folder, single.Name);
-                label.Text = single.Name;
+                label.Text = $"{single.Name} · 0%";
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 using var stream = await Session.Client.DownloadFileStreamAsync(single.AbsolutePath, cts.Token);
                 await using var fs = File.Create(target);
                 long done = 0;
@@ -375,7 +414,10 @@ public sealed partial class FilesPage : Page
                 {
                     await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
                     done += read;
-                    bar.Value = done * 100.0 / Math.Max(1, single.Size);
+                    var pct = done * 100.0 / Math.Max(1, single.Size);
+                    var mbps = done / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
+                    bar.Value = pct;
+                    label.Text = $"{single.Name} · {pct:0.#}% · {mbps:0.#} MB/s";
                 }
             }
             else
@@ -420,7 +462,7 @@ public sealed partial class FilesPage : Page
         await new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = msg, CloseButtonText = "好" }.ShowAsync();
     }
 
-    private static string UniquePath(string dir, string name)
+    internal static string UniquePath(string dir, string name)
     {
         var p = Path.Combine(dir, name);
         if (!File.Exists(p)) return p;
@@ -633,10 +675,17 @@ public sealed partial class FilesPage : Page
             for (int i = 0; i < paths.Count; i++)
             {
                 var p = paths[i];
-                label.Text = $"({i + 1}/{paths.Count}) {Path.GetFileName(p)}";
+                var fi = new FileInfo(p);
+                label.Text = $"({i + 1}/{paths.Count}) {Path.GetFileName(p)} · 0%";
                 bar.Value = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 var prog = new Progress<(long done, long total)>(x =>
-                    bar.Value = x.total > 0 ? x.done * 100.0 / x.total : 0);
+                {
+                    var pct = x.total > 0 ? x.done * 100.0 / x.total : 0;
+                    var mbps = x.done / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
+                    bar.Value = pct;
+                    label.Text = $"({i + 1}/{paths.Count}) {Path.GetFileName(p)} · {pct:0.#}% · {mbps:0.#} MB/s";
+                });
                 await Session.Client.UploadFileAsync(p, target, null, prog, cts.Token);
             }
             HideDialog(dialog);

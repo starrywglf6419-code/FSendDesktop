@@ -72,9 +72,52 @@ public sealed partial class ReceivedPage : Page
     }
 
     private void UpdateCommands()
-        => DeleteButton.IsEnabled = MsgView.SelectedItems.Count > 0;
+    {
+        DeleteButton.IsEnabled = MsgView.SelectedItems.Count > 0;
+        DownloadButton.IsEnabled = MsgView.SelectedItems.Count > 0;
+    }
 
     private void MsgView_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCommands();
+
+    private async void DownloadSelected_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeviceSession.Current is not { } s) return;
+        var sel = MsgView.SelectedItems.OfType<MessageItem>()
+            .Where(m => !string.IsNullOrEmpty(m.RemoteFilePath)).ToList();
+        if (sel.Count == 0)
+        {
+            await new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "无法下载",
+                Content = "所选消息没有可用的手机端路径（可能是文本消息或传输中的文件）。",
+                CloseButtonText = "好"
+            }.ShowAsync();
+            return;
+        }
+        var folder = AppSettings.DownloadFolder;
+        System.IO.Directory.CreateDirectory(folder);
+        int ok = 0;
+        foreach (var m in sel)
+        {
+            try
+            {
+                var target = FilesPage.UniquePath(folder, m.FileName ?? "received_file");
+                using var stream = await s.Client.DownloadFileStreamAsync(m.RemoteFilePath!);
+                await using var fs = System.IO.File.Create(target);
+                await stream.CopyToAsync(fs);
+                ok++;
+            }
+            catch { /* 单个失败继续 */ }
+        }
+        await new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "下载完成",
+            Content = $"成功 {ok}/{sel.Count} 个，保存到 {folder}",
+            CloseButtonText = "好"
+        }.ShowAsync();
+    }
 
     private async void DeleteSelected_Click(object sender, RoutedEventArgs e)
     {

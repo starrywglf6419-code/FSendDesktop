@@ -13,6 +13,7 @@ public sealed partial class ConnectPage : Page
     public ObservableCollection<DeviceCandidate> Devices { get; } = new();
 
     private bool _busy;
+    private bool _connecting;
 
     public ConnectPage()
     {
@@ -20,6 +21,7 @@ public sealed partial class ConnectPage : Page
         DeviceGrid.ItemsSource = Devices;
         Loaded += async (_, _) =>
         {
+            UpdateConnectedCard();
             // --connect 深链：立即连接，不等扫描
             var deepLink = AppState.StartupConnectUrl;
             if (deepLink is not null)
@@ -31,6 +33,27 @@ public sealed partial class ConnectPage : Page
             }
             await RefreshAsync(withLanScan: true);
         };
+    }
+
+    private void UpdateConnectedCard()
+    {
+        var s = DeviceSession.Current;
+        if (s is not null && s.Info is { } info)
+        {
+            ConnectedText.Text = $"当前连接：{info.DeviceName}（{s.Device.ConnectUrl}）";
+            ConnectedCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ConnectedCard.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void Disconnect_Click(object sender, RoutedEventArgs e)
+    {
+        DeviceSession.Current?.Dispose();
+        ConnectedCard.Visibility = Visibility.Collapsed;
+        StatusText.Text = "已断开连接，选择设备重新连接";
     }
 
     private async Task RefreshAsync(bool withLanScan)
@@ -116,8 +139,8 @@ public sealed partial class ConnectPage : Page
 
     private async Task ConnectAsync(DeviceCandidate device)
     {
-        if (_busy) return;
-        _busy = true;
+        if (_connecting) return;
+        _connecting = true;
         RescanButton.IsEnabled = false;
         StatusText.Text = $"正在连接 {device.ConnectUrl} …";
         try
@@ -131,6 +154,7 @@ public sealed partial class ConnectPage : Page
                 AppVersion = session.Info?.AppVersion
             });
             StatusText.Text = $"已连接 {session.Info?.DeviceName}";
+            UpdateConnectedCard();
 
             // 分享/打开方式负载：连接后立即发送
             if (AppState.HasSharePayload)
@@ -149,7 +173,7 @@ public sealed partial class ConnectPage : Page
         finally
         {
             RescanButton.IsEnabled = true;
-            _busy = false;
+            _connecting = false;
         }
     }
 
