@@ -1,0 +1,8 @@
+bin/
+obj/
+*.user
+*.pfx
+.vs/
+research/
+*.msix
+AppPackages/

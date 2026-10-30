@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ApiSmokeTest</AssemblyName>
+    <RootNamespace>ApiSmokeTest</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\FSendDesktop\Models\FModels.cs" Link="Models\FModels.cs" />
+    <Compile Include="..\..\src\FSendDesktop\Services\UrlGuard.cs" Link="Services\UrlGuard.cs" />
+    <Compile Include="..\..\src\FSendDesktop\Services\FSendClient.cs" Link="Services\FSendClient.cs" />
+    <Compile Include="..\..\src\FSendDesktop\Infrastructure\Format.cs" Link="Services\Format.cs" />
+    <Compile Include="..\..\src\FSendDesktop\Infrastructure\Log.cs" Link="Services\Log.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FSendDesktop.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <ScrollViewer Padding="{StaticResource PagePadding}">
+        <StackPanel Spacing="8" MaxWidth="640" HorizontalAlignment="Left">
+            <TextBlock Text="设置" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,8"
+                       Foreground="{ThemeResource AppInkBrush}" />
+
+            <!-- 主题 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="外观" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <ComboBox x:Name="ThemeBox" SelectedIndex="0" Width="200" SelectionChanged="ThemeBox_SelectionChanged">
+                        <ComboBoxItem Content="跟随系统" Tag="system" />
+                        <ComboBoxItem Content="浅色" Tag="light" />
+                        <ComboBoxItem Content="深色" Tag="dark" />
+                    </ComboBox>
+                    <TextBlock Text="Mica 质感会跟随系统壁纸与深浅色自动调整"
+                               FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 下载目录 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="下载目录" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="DownloadPathText" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                        <Button Grid.Column="1" Content="更改…" Click="PickDownloadFolder_Click" />
+                    </Grid>
+                    <TextBlock Text="从手机下载的文件和打包 zip 保存到这里"
+                               FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 历史 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="连接历史" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <Button Content="清除连接历史" Click="ClearHistory_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- 关于 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="关于" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}"
+                               TextWrapping="Wrap">
+文件闪传桌面客户端 · 非官方个人复刻版<LineBreak />
+与手机端 App（fsend.cn）通过局域网直连传输，数据不经过云端服务器。<LineBreak />
+设备发现与官方网页同源：云端注册表 + 局域网扫描 + 手动连接。
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

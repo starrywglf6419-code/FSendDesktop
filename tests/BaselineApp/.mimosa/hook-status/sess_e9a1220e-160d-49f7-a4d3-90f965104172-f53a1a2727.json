@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-10-30T20:18:10.118Z",
+  "sessionId": "sess_e9a1220e-160d-49f7-a4d3-90f965104172",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "C:\\Users\\Admin\\Documents\\Starry Projects\\文件闪传\\FSendDesktop\\src\\FSendDesktop\\FSendDesktop.csproj",
+  "outcome": "clear",
+  "coverage": "complete",
+  "findingCount": 0,
+  "durationMs": 4,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}
