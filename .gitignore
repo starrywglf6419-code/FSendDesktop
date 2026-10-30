@@ -6,3 +6,4 @@ obj/
 research/
 *.msix
 AppPackages/
+.mimosa/
