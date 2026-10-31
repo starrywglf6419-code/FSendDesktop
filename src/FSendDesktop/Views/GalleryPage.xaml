@@ -41,9 +41,7 @@
                             <StackPanel Width="120" Spacing="4">
                                 <Border Height="90" CornerRadius="{StaticResource TileRadius}"
                                         Background="{ThemeResource AppAccentSoftBrush}">
-                                    <Image Stretch="UniformToFill"
-                                           DataContextChanged="AlbumCover_DataContextChanged"
-                                           Tag="{x:Bind Path}" />
+                                    <Image Stretch="UniformToFill" x:Name="CoverImage" />
                                 </Border>
                                 <TextBlock Text="{x:Bind DisplayName}" FontSize="12" MaxLines="1"
                                            TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
@@ -59,15 +57,20 @@
 
         <!-- 照片网格 -->
         <GridView Grid.Row="2" x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
-                  ItemClick="PhotoGrid_ItemClick">
+                  ItemClick="PhotoGrid_ItemClick"
+                  ContainerContentChanging="PhotoGrid_ContainerContentChanging">
             <GridView.ItemTemplate>
                 <DataTemplate x:DataType="local:FileEntry"
                               xmlns:local="using:FSendDesktop.Models">
                     <Border Width="132" Height="132" CornerRadius="{StaticResource TileRadius}"
                             Background="{ThemeResource AppSurfaceBrush}"
                             BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
-                        <Image DataContextChanged="Thumb_DataContextChanged" Unloaded="Thumb_Unloaded"
-                               Stretch="UniformToFill" />
+                        <Grid>
+                            <Image x:Name="ThumbImage" Stretch="UniformToFill" />
+                            <FontIcon x:Name="VideoBadge" Glyph="&#xE714;" FontSize="30"
+                                      Foreground="{ThemeResource AppAccentBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
                 </DataTemplate>
             </GridView.ItemTemplate>

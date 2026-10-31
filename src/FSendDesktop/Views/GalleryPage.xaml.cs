@@ -40,10 +40,28 @@ public sealed partial class GalleryPage : Page
                 Albums.Add(a);
             ShowAlbumStrip(Albums.Count > 0);
             if (Photos.Count == 0 && Albums.Count > 0) await OpenAlbumAsync(Albums[0]);
+            // 模板实例化后按需加载相册封面
+            _ = DispatcherQueue.TryEnqueue(async () =>
+            {
+                await Task.Delay(150);
+                LoadVisibleAlbumCovers();
+            });
         }
         catch (Exception ex)
         {
             Log.Write("Gallery", ex.Message);
+        }
+    }
+
+    private void LoadVisibleAlbumCovers()
+    {
+        if (Session is null) return;
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(AlbumStrip);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(AlbumStrip, i);
+            var btn = FindDescendant<Button>(child);
+            if (btn?.DataContext is AlbumEntry album) LoadAlbumCover(btn, album);
         }
     }
 
@@ -79,6 +97,13 @@ public sealed partial class GalleryPage : Page
         }
     }
 
+    private void AlbumStrip_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not AlbumEntry album) return;
+        var btn = FindDescendant<Button>(args.ItemContainer);
+        if (btn is not null) LoadAlbumCover(btn, album);
+    }
+
     private async void Back_Click(object sender, RoutedEventArgs e)
     {
         _currentAlbum = null;
@@ -94,13 +119,47 @@ public sealed partial class GalleryPage : Page
         await MediaViewerWindow.LaunchAsync(Session, Photos.ToList(), entry);
     }
 
-    // ---------- 缩略图 ----------
+    // ---------- 缩略图（ContainerContentChanging 标准模式） ----------
 
-    private async void Thumb_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    private void PhotoGrid_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (sender is not Image img) return;
-        if (args.NewValue is not FileEntry entry || Session is null) return;
-        var baseUrl = Session.Client.BaseUrl;
+        if (args.Item is not FileEntry entry || Session is null) return;
+        var root = FindDescendant<Grid>(args.ItemContainer);
+        if (root is null) return;
+        var img = FindDescendant<Image>(root);
+        var badge = FindDescendant<FontIcon>(root);
+        if (img is null) return;
+
+        bool isVideo = Path.GetExtension(entry.Name).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
+        if (badge is not null) badge.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isVideo || (!FileIcons.IsImage(entry.Name) && !isVideo))
+        {
+            // 视频/其他文件：官方行为=显示图标，不下载原图
+            img.Tag = null;
+            img.Source = null;
+            return;
+        }
+        LoadThumbInto(img, entry);
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            var deep = FindDescendant<T>(child);
+            if (deep is not null) return deep;
+        }
+        return null;
+    }
+
+    private async void LoadThumbInto(Image img, FileEntry entry)
+    {
+        if (img.Tag as string == entry.AbsolutePath && img.Source is not null) return;
+        var baseUrl = Session!.Client.BaseUrl;
         img.Tag = entry.AbsolutePath;
         img.Source = null;
         try
@@ -113,7 +172,7 @@ public sealed partial class GalleryPage : Page
             await bmp.SetSourceAsync(stream);
             if (img.Tag as string == entry.AbsolutePath) img.Source = bmp;
         }
-        catch { }
+        catch (Exception ex) { Log.Write("Gallery.Thumb", $"异常 {entry.Name}: {ex.Message}"); }
         finally { _thumbGate.Release(); }
     }
 
@@ -122,24 +181,24 @@ public sealed partial class GalleryPage : Page
         if (sender is Image img) { img.Tag = null; img.Source = null; }
     }
 
-    private async void AlbumCover_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    /// <summary>相册封面：取相册里第一张图片（跳过视频，官方行为）。</summary>
+    private async void LoadAlbumCover(Button btn, AlbumEntry album)
     {
-        if (sender is not Image img) return;
-        if (args.NewValue is not string albumPath || Session is null) return;
-        var baseUrl = Session.Client.BaseUrl;
-        img.Tag = albumPath;
+        if (Session is null) return;
+        var img = FindDescendant<Image>(btn);
+        if (img is null || img.Tag as string == album.Path) return;
         try
         {
-            // 取相册目录第一张图片做封面
-            var r = await Session.Client.ListAlbumPhotosAsync(albumPath);
-            var first = (r?.Children ?? new()).Where(c => FileIcons.IsImage(c.Name) || c.Name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-            if (first is null || img.Tag as string != albumPath) return;
+            var r = await Session.Client.ListAlbumPhotosAsync(album.Path);
+            var first = (r?.Children ?? new()).Where(c => !c.IsFolder && FileIcons.IsImage(c.Name)).FirstOrDefault();
+            if (first is null || img.Tag as string == album.Path) return;
             await _thumbGate.WaitAsync();
-            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, first.AbsolutePath, first.UpdateTimestamp, CancellationToken.None);
-            if (stream is null || img.Tag as string != albumPath) return;
+            var stream = await ThumbLoader.Instance.GetAsync(Session.Client.BaseUrl, first.AbsolutePath, first.UpdateTimestamp, CancellationToken.None);
+            if (stream is null) return;
             var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
             await bmp.SetSourceAsync(stream);
-            if (img.Tag as string == albumPath) img.Source = bmp;
+            img.Tag = album.Path;
+            img.Source = bmp;
         }
         catch { }
         finally { _thumbGate.Release(); }
