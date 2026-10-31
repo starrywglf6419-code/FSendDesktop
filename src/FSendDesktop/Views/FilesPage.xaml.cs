@@ -6,9 +6,12 @@ using FSendDesktop.Services;
 using FSendDesktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
+using Windows.System;
 
 namespace FSendDesktop.Views;
 
@@ -17,20 +20,22 @@ public sealed partial class FilesPage : Page
     public ObservableCollection<FileItemVM> Items { get; } = new();
     public ObservableCollection<SideEntryVM> Locations { get; } = new();
     public ObservableCollection<SideEntryVM> Categories { get; } = new();
+    public ObservableCollection<CrumbVM> Breadcrumbs { get; } = new();
 
     private string _currentPath = "";
+    private string _rootTitle = "内部存储";
     private string? _category;          // null = 位置模式
     private bool _gridView = true;
     private string _sortBy = "name";
+    private bool _sortAsc = true;
     private bool _busy;
     private bool _reloadPending;
     private bool _initialized;
     private List<FileItemVM>? _searchResults;
-    private List<FileEntry> _clipboard = new();
-    private bool _clipboardIsMove;
     private readonly SemaphoreSlim _thumbGate = new(4);
 
-    private static DeviceSession? Session => DeviceSession.Current;
+    private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
+    private DeviceSession? Session => Owner?.Session;
 
     public FilesPage()
     {
@@ -39,7 +44,29 @@ public sealed partial class FilesPage : Page
         ListGrid.ItemsSource = Items;
         LocationList.ItemsSource = Locations;
         CategoryList.ItemsSource = Categories;
+        BreadcrumbBar.ItemsSource = Breadcrumbs;
+        AddAccelerators();
         Loaded += async (_, _) => await InitializeAsync();
+    }
+
+    /// <summary>快捷键（对齐官方：Ctrl+A 全选 / Ctrl+D 下载 / Delete 删除 / V 切视图 / Esc 上一级）。</summary>
+    private void AddAccelerators()
+    {
+        void Add(VirtualKey k, Action a, bool ctrl = false)
+        {
+            var acc = new KeyboardAccelerator { Key = k, Modifiers = ctrl ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None };
+            acc.Invoked += (_, _) => a();
+            KeyboardAccelerators.Add(acc);
+        }
+        Add(VirtualKey.A, () => SelectAll_Click(null, null), ctrl: true);
+        Add(VirtualKey.D, () => DownloadSelected_Click(null, null), ctrl: true);
+        Add(VirtualKey.C, () => CopySelected_Click(null, null), ctrl: true);
+        Add(VirtualKey.X, () => CutSelected_Click(null, null), ctrl: true);
+        Add(VirtualKey.V, () => Paste_Click(null, null), ctrl: true);
+        Add(VirtualKey.N, () => NewFolder_Click(null, null), ctrl: true);
+        Add(VirtualKey.Delete, () => DeleteSelected_Click(null, null));
+        Add(VirtualKey.V, () => ViewToggle_Click(null, null));
+        Add(VirtualKey.Escape, () => Up_Click(null, null));
     }
 
     private async Task InitializeAsync()
@@ -47,6 +74,7 @@ public sealed partial class FilesPage : Page
         if (Session is null)
         {
             ShowEmpty("先在「连接」页选择设备");
+            NewFolderButton.IsEnabled = false;
             return;
         }
         Locations.Clear();
@@ -81,43 +109,6 @@ public sealed partial class FilesPage : Page
         }
     }
 
-    // ---------- 缩略图 ----------
-
-    private async void ThumbImage_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
-    {
-        if (sender is not Image img) return;
-        if (args.NewValue is not FileItemVM vm || vm.IsFolder) return;
-        if (!FileIcons.IsImage(vm.Entry.Name) || Session is null) return;
-
-        var baseUrl = Session.Client.BaseUrl;
-        var path = vm.Entry.AbsolutePath;
-        var ts = vm.Entry.UpdateTimestamp;
-        img.Tag = path;
-        img.Source = null;
-        try
-        {
-            await _thumbGate.WaitAsync();
-            if (img.Tag as string != path) return;
-            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, path, ts, CancellationToken.None);
-            if (stream is null)
-            {
-                Log.Write("Thumb", $"加载失败 {path}");
-                return;
-            }
-            if (img.Tag as string != path) return;
-            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-            await bmp.SetSourceAsync(stream);
-            if (img.Tag as string == path) img.Source = bmp;
-        }
-        catch (Exception ex) { Log.Write("Thumb", $"异常 {path}: {ex.Message}"); }
-        finally { _thumbGate.Release(); }
-    }
-
-    private void ThumbImage_Unloaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is Image img) { img.Tag = null; img.Source = null; }
-    }
-
     // ---------- 导航与加载 ----------
 
     private async void LocationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -126,6 +117,7 @@ public sealed partial class FilesPage : Page
         CategoryList.SelectedIndex = -1;
         _category = null;
         _searchResults = null;
+        _rootTitle = item.Title;
         await NavigateAsync(item.Path ?? "/");
     }
 
@@ -135,15 +127,50 @@ public sealed partial class FilesPage : Page
         LocationList.SelectedIndex = -1;
         _category = item.Category;
         _searchResults = null;
-        PathText.Text = item.Title;
+        _rootTitle = item.Title;
+        PathToBreadcrumbs(null);
         await LoadAsync();
     }
 
     private async Task NavigateAsync(string path)
     {
         _currentPath = path;
-        PathText.Text = path;
+        PathToBreadcrumbs(path);
         await LoadAsync();
+    }
+
+    private void PathToBreadcrumbs(string? path)
+    {
+        Breadcrumbs.Clear();
+        if (_category is not null || _searchResults is not null)
+        {
+            Breadcrumbs.Add(new CrumbVM { Title = _rootTitle, Path = null });
+            return;
+        }
+        Breadcrumbs.Add(new CrumbVM { Title = _rootTitle, Path = locationRootPath() });
+        if (string.IsNullOrEmpty(path)) return;
+        var parts = path.TrimEnd('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        // 第一段是存储根（/storage/emulated/0），已在 root crumb 里
+        var acc = "/storage/emulated/0";
+        for (int i = 3; i < parts.Length; i++)
+        {
+            acc += "/" + parts[i];
+            Breadcrumbs.Add(new CrumbVM { Title = parts[i], Path = acc });
+        }
+    }
+
+    private string locationRootPath() =>
+        (LocationList.SelectedItem as SideEntryVM)?.Path ?? "/storage/emulated/0";
+
+    private async void Crumb_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.DataContext is not CrumbVM crumb) return;
+        if (crumb.Path is null) return;
+        LocationList.SelectedIndex = -1;
+        CategoryList.SelectedIndex = -1;
+        _category = null;
+        _searchResults = null;
+        await NavigateAsync(crumb.Path);
     }
 
     private async Task LoadAsync()
@@ -152,7 +179,7 @@ public sealed partial class FilesPage : Page
         if (Session is null) return;
         if (_busy) { _reloadPending = true; return; }   // 忙碌中：标记稍后重载
         _busy = true;
-        LoadRing.IsActive = true;
+        NewFolderButton.IsEnabled = _category is null && _searchResults is null;
         try
         {
             PathResult? result = _category switch
@@ -182,7 +209,7 @@ public sealed partial class FilesPage : Page
             else
             {
                 children = result?.Children ?? new List<FileEntry>();
-                if (result?.AbsolutePath is { Length: > 0 } ap && _category is null && _searchResults is null)
+                if (result?.AbsolutePath is { Length: > 0 } ap && _category is null)
                     _currentPath = ap;
             }
 
@@ -206,19 +233,42 @@ public sealed partial class FilesPage : Page
         }
     }
 
+    /// <summary>官方排序语义：名称/大小/类型/修改日期 × 升序/降序，文件夹永远在前。</summary>
     private void ApplySort(List<FileEntry> children)
     {
-        IOrderedEnumerable<FileEntry>? q = _sortBy switch
+        IEnumerable<FileEntry> q = _sortBy switch
         {
-            "time" => children.OrderByDescending(c => c.UpdateTimestamp),
-            "size" => children.OrderByDescending(c => c.Size),
-            _ => children.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            "time" => _sortAsc
+                ? children.OrderBy(c => c.UpdateTimestamp)
+                : children.OrderByDescending(c => c.UpdateTimestamp),
+            "size" => _sortAsc
+                ? children.OrderBy(c => c.IsFolder ? -1 : c.Size)
+                : children.OrderByDescending(c => c.IsFolder ? long.MaxValue : c.Size),
+            "type" => _sortAsc
+                ? children.OrderBy(c => Path.GetExtension(c.Name).ToLowerInvariant())
+                : children.OrderByDescending(c => Path.GetExtension(c.Name).ToLowerInvariant()),
+            _ => _sortAsc
+                ? children.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                : children.OrderByDescending(c => c.Name, StringComparer.OrdinalIgnoreCase)
         };
-        // 文件夹永远在前
         var sorted = q.ToList();
-        sorted.Sort((a, b) => b.IsFolder.CompareTo(a.IsFolder) is > 0 ? 1 : b.IsFolder.CompareTo(a.IsFolder) is < 0 ? -1 : 0);
+        var folders = sorted.Where(c => c.IsFolder).ToList();
+        var files = sorted.Where(c => !c.IsFolder).ToList();
         children.Clear();
-        children.AddRange(sorted);
+        children.AddRange(folders);
+        children.AddRange(files);
+    }
+
+    private void SyncSortMenu()
+    {
+        void Check(string tag, bool on)
+        {
+            foreach (var item in SortMenuLive.Items.OfType<ToggleMenuFlyoutItem>())
+                if ((string?)item.Tag == tag) item.IsChecked = on;
+        }
+        Check("name", _sortBy == "name"); Check("size", _sortBy == "size");
+        Check("type", _sortBy == "type"); Check("time", _sortBy == "time");
+        Check("asc", _sortAsc); Check("desc", !_sortAsc);
     }
 
     private void FillItems(List<FileEntry> children)
@@ -240,7 +290,7 @@ public sealed partial class FilesPage : Page
 
     // ---------- 工具栏事件 ----------
 
-    private async void Up_Click(object sender, RoutedEventArgs e)
+    private async void Up_Click(object? sender, RoutedEventArgs? e)
     {
         if (_category is not null || _searchResults is not null)
         {
@@ -259,15 +309,14 @@ public sealed partial class FilesPage : Page
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadAsync();
 
-    private async void SelectAll_Click(object sender, RoutedEventArgs e)
+    private void SelectAll_Click(object? sender, RoutedEventArgs? e)
     {
         var view = _gridView ? (Control)GridGrid : ListGrid;
         if (view is GridView gv) { if (gv.SelectedItems.Count == Items.Count) gv.SelectedItems.Clear(); else gv.SelectAll(); }
         if (view is ListView lv) { if (lv.SelectedItems.Count == Items.Count) lv.SelectedItems.Clear(); else lv.SelectAll(); }
-        await Task.CompletedTask;
     }
 
-    private void ViewToggle_Click(object sender, RoutedEventArgs e)
+    private void ViewToggle_Click(object? sender, RoutedEventArgs? e)
     {
         // 按钮状态：未按下=网格，按下=列表
         _gridView = ViewToggle.IsChecked != true;
@@ -277,33 +326,28 @@ public sealed partial class FilesPage : Page
         UpdateCommands();
     }
 
-    private void SortBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void SortItem_Click(object sender, RoutedEventArgs e)
     {
-        if (!_initialized) return;   // XAML 初始化触发时忽略
-        _sortBy = (SortBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "name";
+        if (sender is not ToggleMenuFlyoutItem mi) return;
+        _sortBy = (string)mi.Tag;
+        SyncSortMenu();
+        _ = LoadAsync();
+    }
+
+    private void SortDirItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleMenuFlyoutItem mi) return;
+        _sortAsc = (string)mi.Tag == "asc";
+        SyncSortMenu();
         _ = LoadAsync();
     }
 
     private async void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var kw = args.QueryText.Trim();
-        if (kw.Length == 0 || Session is null) return;
-        try
-        {
-            LoadRing.IsActive = true;
-            var r = await Session.Client.SearchAsync(kw);
-            _searchResults = (r?.Children ?? new()).Select(c => new FileItemVM(c)).ToList();
-            _category = null;
-            CategoryList.SelectedIndex = -1;
-            LocationList.SelectedIndex = -1;
-            PathText.Text = $"搜索「{kw}」";
-            FillItems(_searchResults.Select(v => v.Entry).ToList());
-        }
-        catch (Exception ex)
-        {
-            ShowEmpty("搜索失败：" + ex.Message);
-        }
-        finally { LoadRing.IsActive = false; }
+        SearchPage.PendingKeyword = kw;
+        if (Owner is { } w) w.NavigateTo("search");
+        await Task.CompletedTask;
     }
 
     // ---------- 选择与命令 ----------
@@ -317,6 +361,102 @@ public sealed partial class FilesPage : Page
         return sel.OfType<FileItemVM>().Select(v => v.Entry).ToList();
     }
 
+    private FileEntry? EntryFrom(object? originalSource)
+    {
+        var fe = originalSource as FrameworkElement;
+        while (fe is not null && fe.DataContext is not FileItemVM)
+            fe = fe.Parent as FrameworkElement ?? (fe as ContentPresenter)?.Content as FrameworkElement;
+        return (fe?.DataContext as FileItemVM)?.Entry;
+    }
+
+    /// <summary>双击：文件夹进入，文件直接下载（对齐资源管理器逻辑）。</summary>
+    private async void Grid_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        var entry = EntryFrom(e.OriginalSource);
+        if (entry is null) return;
+        if (entry.IsFolder)
+        {
+            _category = null;
+            _searchResults = null;
+            CategoryList.SelectedIndex = -1;
+            LocationList.SelectedIndex = -1;
+            await NavigateAsync(entry.AbsolutePath);
+            return;
+        }
+        await DownloadEntriesAsync(new List<FileEntry> { entry });
+    }
+
+    /// <summary>右键菜单（官方语义）：打开/下载、重命名、删除、复制、剪切。</summary>
+    private void Grid_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var entry = EntryFrom(e.OriginalSource);
+        var menu = new MenuFlyout();
+        if (entry is not null)
+        {
+            if (!EntrySelected(entry))
+            {
+                var view = _gridView ? (Control)GridGrid : ListGrid;
+                if (view is GridView gv) gv.SelectedItems.Clear();
+                if (view is ListView lv) lv.SelectedItems.Clear();
+                SelectEntry(entry);
+            }
+            if (entry.IsFolder)
+            {
+                var open = new MenuFlyoutItem { Text = "打开" };
+                open.Click += async (_, _) => { _category = null; _searchResults = null; LocationList.SelectedIndex = -1; CategoryList.SelectedIndex = -1; await NavigateAsync(entry.AbsolutePath); };
+                menu.Items.Add(open);
+            }
+            else
+            {
+                var dl = new MenuFlyoutItem { Text = "下载" };
+                dl.Click += async (_, _) => await DownloadEntriesAsync(new List<FileEntry> { entry });
+                menu.Items.Add(dl);
+            }
+            var rn = new MenuFlyoutItem { Text = "重命名" };
+            rn.Click += async (_, _) => await RenameEntryAsync(entry);
+            menu.Items.Add(rn);
+            var cp = new MenuFlyoutItem { Text = "复制" };
+            cp.Click += (_, _) => { Owner!.ClipFiles = new List<FileEntry> { entry }; Owner.ClipIsMove = false; UpdateCommands(); };
+            menu.Items.Add(cp);
+            var cut = new MenuFlyoutItem { Text = "剪切" };
+            cut.Click += (_, _) => { Owner!.ClipFiles = new List<FileEntry> { entry }; Owner.ClipIsMove = true; UpdateCommands(); };
+            menu.Items.Add(cut);
+            var del = new MenuFlyoutItem { Text = "删除" };
+            del.Click += async (_, _) => await DeleteEntriesAsync(new List<FileEntry> { entry });
+            menu.Items.Add(del);
+        }
+        else
+        {
+            // 空白处右键：新建文件夹 / 粘贴 / 全选
+            var nf = new MenuFlyoutItem { Text = "新建文件夹" };
+            nf.Click += async (_, _) => await NewFolder_ClickedAsync();
+            menu.Items.Add(nf);
+            var paste = new MenuFlyoutItem { Text = "粘贴", IsEnabled = Owner?.ClipFiles.Count > 0 };
+            paste.Click += async (_, _) => await PasteClickedAsync();
+            menu.Items.Add(paste);
+            var sa = new MenuFlyoutItem { Text = "全选" };
+            sa.Click += (_, _) => SelectAll_Click(null, null);
+            menu.Items.Add(sa);
+        }
+        menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
+    }
+
+    private bool EntrySelected(FileEntry entry)
+    {
+        var view = _gridView ? (Control)GridGrid : ListGrid;
+        var sel = view is GridView gv ? gv.SelectedItems : (view as ListView)!.SelectedItems;
+        return sel.OfType<FileItemVM>().Any(v => v.Entry.AbsolutePath == entry.AbsolutePath);
+    }
+
+    private void SelectEntry(FileEntry entry)
+    {
+        var vm = Items.FirstOrDefault(v => v.Entry.AbsolutePath == entry.AbsolutePath);
+        if (vm is null) return;
+        var view = _gridView ? (Control)GridGrid : ListGrid;
+        if (view is GridView gv) gv.SelectedItems.Add(vm);
+        if (view is ListView lv) lv.SelectedItems.Add(vm);
+    }
+
     private void UpdateCommands()
     {
         var sel = SelectedEntries();
@@ -326,31 +466,8 @@ public sealed partial class FilesPage : Page
         RenameButton.IsEnabled = one;
         CopyButton.IsEnabled = any;
         CutButton.IsEnabled = any;
-        PasteButton.IsEnabled = _clipboard.Count > 0 && _category is null && _searchResults is null;
+        PasteButton.IsEnabled = Owner?.ClipFiles.Count > 0 && _category is null && _searchResults is null;
         SelText.Text = any ? $"已选 {sel.Count} 项" : "";
-    }
-
-    private async void Grid_ItemClick(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is not FileItemVM vm) return;
-        if (vm.IsFolder && _searchResults is null)
-        {
-            _category = null;
-            CategoryList.SelectedIndex = -1;
-            LocationList.SelectedIndex = -1;
-            await NavigateAsync(vm.Entry.AbsolutePath);
-            return;
-        }
-        if (vm.IsFolder && _searchResults is not null)
-        {
-            // 搜索结果中的文件夹：直接进入
-            _searchResults = null;
-            LocationList.SelectedIndex = -1;
-            CategoryList.SelectedIndex = -1;
-            await NavigateAsync(vm.Entry.AbsolutePath);
-            return;
-        }
-        await ShowFileActionsAsync(vm);
     }
 
     private async Task ShowFileActionsAsync(FileItemVM vm)
@@ -373,7 +490,7 @@ public sealed partial class FilesPage : Page
 
     // ---------- 下载 ----------
 
-    private async void DownloadSelected_Click(object sender, RoutedEventArgs e)
+    private async void DownloadSelected_Click(object? sender, RoutedEventArgs? e)
         => await DownloadEntriesAsync(SelectedEntries());
 
     private async Task DownloadEntriesAsync(List<FileEntry> entries)
@@ -395,6 +512,8 @@ public sealed partial class FilesPage : Page
         panel.Children.Add(bar);
         panel.Children.Add(label);
         dialog.Closed += (_, _) => cts.Cancel();
+
+        var task = TransferManager.Register("下载", entries.Count == 1 ? entries[0].Name : $"打包 {entries.Count} 项", entries.Sum(e => e.Size));
 
         try
         {
@@ -418,6 +537,7 @@ public sealed partial class FilesPage : Page
                     var mbps = done / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
                     bar.Value = pct;
                     label.Text = $"{single.Name} · {pct:0.#}% · {mbps:0.#} MB/s";
+                    TransferManager.Update(task, done, sw.Elapsed.TotalSeconds, TransferState.Running);
                 }
             }
             else
@@ -430,24 +550,29 @@ public sealed partial class FilesPage : Page
                 await using var fs = File.Create(target);
                 var buffer = new byte[256 * 1024];
                 int read; long total = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 while ((read = await stream.ReadAsync(buffer, cts.Token)) > 0)
                 {
                     await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
                     total += read;
-                    bar.IsIndeterminate = total < 512 * 1024;
+                    var mbps = total / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
+                    label.Text = $"打包下载 · {total / 1024.0 / 1024:0.##} MB · {mbps:0.#} MB/s";
+                    TransferManager.Update(task, total, sw.Elapsed.TotalSeconds, TransferState.Running);
                 }
-                bar.IsIndeterminate = false;
             }
             HideDialog(dialog);
+            TransferManager.Update(task, 0, 0, TransferState.Done);
             await InfoAsync("下载完成", $"已保存到 {folder}");
         }
         catch (OperationCanceledException)
         {
             HideDialog(dialog);
+            TransferManager.Update(task, 0, 0, TransferState.Cancelled);
         }
         catch (Exception ex)
         {
             HideDialog(dialog);
+            TransferManager.Update(task, 0, 0, TransferState.Failed, ex.Message);
             await InfoAsync("下载失败", ex.Message);
         }
     }
@@ -477,15 +602,21 @@ public sealed partial class FilesPage : Page
 
     // ---------- 删除 / 重命名 ----------
 
-    private async void DeleteSelected_Click(object sender, RoutedEventArgs e)
+    private async void DeleteSelected_Click(object? sender, RoutedEventArgs? e)
     {
         var sel = SelectedEntries();
-        if (sel.Count == 0 || Session is null) return;
+        if (sel.Count == 0) return;
+        await DeleteEntriesAsync(sel);
+    }
+
+    private async Task DeleteEntriesAsync(List<FileEntry> entries)
+    {
+        if (Session is null || entries.Count == 0) return;
         var confirm = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = "确认删除",
-            Content = $"将删除手机上的 {sel.Count} 项（{(sel.Count == 1 ? sel[0].Name : "多项内容")}），删除后无法恢复。",
+            Content = $"将删除手机上的 {entries.Count} 项（{(entries.Count == 1 ? entries[0].Name : "多项内容")}），删除后无法恢复。",
             PrimaryButtonText = "删除",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
@@ -493,7 +624,7 @@ public sealed partial class FilesPage : Page
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            await Session.Client.DeleteAsync(sel.Select(s => s.AbsolutePath).ToList());
+            await Session.Client.DeleteAsync(entries.Select(s => s.AbsolutePath).ToList());
             await LoadAsync();
         }
         catch (Exception ex)
@@ -502,7 +633,7 @@ public sealed partial class FilesPage : Page
         }
     }
 
-    private async void RenameSelected_Click(object sender, RoutedEventArgs e)
+    private async void RenameSelected_Click(object? sender, RoutedEventArgs? e)
     {
         var sel = SelectedEntries();
         if (sel.Count == 1) await RenameEntryAsync(sel[0]);
@@ -534,36 +665,78 @@ public sealed partial class FilesPage : Page
         }
     }
 
+    // ---------- 新建文件夹 ----------
+
+    private async void NewFolder_Click(object? sender, RoutedEventArgs? e) => await NewFolder_ClickedAsync();
+
+    private async Task NewFolder_ClickedAsync()
+    {
+        if (Session is null) return;
+        var box = new TextBox { PlaceholderText = "名称不能包含 / ? * : | < >" };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "新建文件夹",
+            Content = box,
+            PrimaryButtonText = "创建",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var name = box.Text.Trim();
+        if (name.Length == 0) return;
+        if ("/?*:|<>".Any(name.Contains))
+        {
+            await InfoAsync("名称不合法", "文件夹名称不能包含 / ? * : | < >");
+            return;
+        }
+        var targetDir = _category is null && _searchResults is null && _currentPath.Length > 0
+            ? _currentPath : "/storage/emulated/0";
+        try
+        {
+            await Session.Client.NewFolderAsync(targetDir, name);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            await InfoAsync("新建文件夹失败", ex.Message);
+        }
+    }
+
     // ---------- 复制 / 剪切 / 粘贴 ----------
 
-    private void CopySelected_Click(object sender, RoutedEventArgs e)
+    private void CopySelected_Click(object? sender, RoutedEventArgs? e)
     {
-        _clipboard = SelectedEntries();
-        _clipboardIsMove = false;
+        if (Owner is null) return;
+        Owner.ClipFiles = SelectedEntries();
+        Owner.ClipIsMove = false;
         UpdateCommands();
     }
 
-    private void CutSelected_Click(object sender, RoutedEventArgs e)
+    private void CutSelected_Click(object? sender, RoutedEventArgs? e)
     {
-        _clipboard = SelectedEntries();
-        _clipboardIsMove = true;
+        if (Owner is null) return;
+        Owner.ClipFiles = SelectedEntries();
+        Owner.ClipIsMove = true;
         UpdateCommands();
     }
 
-    private async void Paste_Click(object sender, RoutedEventArgs e)
+    private async void Paste_Click(object? sender, RoutedEventArgs? e) => await PasteClickedAsync();
+
+    private async Task PasteClickedAsync()
     {
-        if (Session is null || _clipboard.Count == 0) return;
+        if (Session is null || Owner is null || Owner.ClipFiles.Count == 0) return;
         var dest = _currentPath;
         if (string.IsNullOrEmpty(dest) || _category is not null) return;
         try
         {
-            foreach (var item in _clipboard)
+            foreach (var item in Owner.ClipFiles)
             {
                 if (item.AbsolutePath == dest) continue;
                 var action = await CopyMoveOneAsync(item, dest);
                 if (action == 3) break;   // 停止
             }
-            _clipboard.Clear();
+            Owner.ClipFiles.Clear();
             UpdateCommands();
             await LoadAsync();
         }
@@ -581,7 +754,7 @@ public sealed partial class FilesPage : Page
         {
             try
             {
-                await Session!.Client.CopyMoveAsync(item.AbsolutePath, dest, action, _clipboardIsMove);
+                await Session!.Client.CopyMoveAsync(item.AbsolutePath, dest, action, Owner!.ClipIsMove);
                 return action;
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("-18") || ex.Message.Contains("18"))
@@ -624,7 +797,7 @@ public sealed partial class FilesPage : Page
         await UploadLocalFilesAsync(files.Where(f => f.Path is not null).Select(f => f.Path!).ToList());
     }
 
-    private async void Page_DragOver(object sender, DragEventArgs e)
+    private void Page_DragOver(object sender, DragEventArgs e)
     {
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
@@ -670,6 +843,7 @@ public sealed partial class FilesPage : Page
         panel.Children.Add(bar);
         dialog.Closed += (_, _) => cts.Cancel();
 
+        var task = TransferManager.Register("上传", $"{paths.Count} 个文件 → {target.Split('/').LastOrDefault() ?? target}", 0);
         try
         {
             for (int i = 0; i < paths.Count; i++)
@@ -685,17 +859,54 @@ public sealed partial class FilesPage : Page
                     var mbps = x.done / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
                     bar.Value = pct;
                     label.Text = $"({i + 1}/{paths.Count}) {Path.GetFileName(p)} · {pct:0.#}% · {mbps:0.#} MB/s";
+                    TransferManager.Update(task, x.done, sw.Elapsed.TotalSeconds, TransferState.Running, fi.Name);
                 });
                 await Session.Client.UploadFileAsync(p, target, null, prog, cts.Token);
             }
             HideDialog(dialog);
+            TransferManager.Update(task, 0, 0, TransferState.Done);
             await LoadAsync();
         }
-        catch (OperationCanceledException) { HideDialog(dialog); }
+        catch (OperationCanceledException) { HideDialog(dialog); TransferManager.Update(task, 0, 0, TransferState.Cancelled); }
         catch (Exception ex)
         {
             HideDialog(dialog);
+            TransferManager.Update(task, 0, 0, TransferState.Failed, ex.Message);
             await InfoAsync("上传失败", ex.Message);
         }
+    }
+
+    // ---------- 缩略图 ----------
+
+    private async void ThumbImage_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        if (sender is not Image img) return;
+        if (args.NewValue is not FileItemVM vm || vm.IsFolder) return;
+        if (vm.Entry.IsApplication) return;                          // 应用条目绝不加载缩略图
+        if (!FileIcons.IsImage(vm.Entry.Name) || Session is null) return;
+
+        var baseUrl = Session.Client.BaseUrl;
+        var path = vm.Entry.AbsolutePath;
+        var ts = vm.Entry.UpdateTimestamp;
+        img.Tag = path;
+        img.Source = null;
+        try
+        {
+            await _thumbGate.WaitAsync();
+            if (img.Tag as string != path) return;
+            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, path, ts, CancellationToken.None);
+            if (stream is null) { Log.Write("Thumb", $"加载失败 {path}"); return; }
+            if (img.Tag as string != path) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            if (img.Tag as string == path) img.Source = bmp;
+        }
+        catch (Exception ex) { Log.Write("Thumb", $"异常 {path}: {ex.Message}"); }
+        finally { _thumbGate.Release(); }
+    }
+
+    private void ThumbImage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Image img) { img.Tag = null; img.Source = null; }
     }
 }

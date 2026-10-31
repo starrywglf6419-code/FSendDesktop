@@ -9,6 +9,19 @@
     mc:Ignorable="d"
     AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
 
+    <Page.Resources>
+        <!-- 排序菜单 -->
+        <MenuFlyout x:Key="SortMenu">
+            <ToggleMenuFlyoutItem x:Name="SortName" Text="名称" Tag="name" Click="SortItem_Click" />
+            <ToggleMenuFlyoutItem x:Name="SortSize" Text="大小" Tag="size" Click="SortItem_Click" />
+            <ToggleMenuFlyoutItem x:Name="SortType" Text="类型" Tag="type" Click="SortItem_Click" />
+            <ToggleMenuFlyoutItem x:Name="SortTime" Text="修改日期" Tag="time" Click="SortItem_Click" />
+            <MenuFlyoutSeparator />
+            <ToggleMenuFlyoutItem x:Name="SortAsc" Text="升序" Tag="asc" Click="SortDirItem_Click" />
+            <ToggleMenuFlyoutItem x:Name="SortDesc" Text="降序" Tag="desc" Click="SortDirItem_Click" />
+        </MenuFlyout>
+    </Page.Resources>
+
     <Grid Padding="{StaticResource PagePadding}" ColumnSpacing="16">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="212" />
@@ -51,6 +64,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -64,32 +78,58 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button x:Name="UpButton" Click="Up_Click" 
-                            ToolTipService.ToolTip="上一级">
+                    <Button x:Name="UpButton" Click="Up_Click" ToolTipService.ToolTip="上一级">
                         <FontIcon Glyph="&#xE72B;" FontSize="14" />
                     </Button>
-                    <TextBlock x:Name="PathText" VerticalAlignment="Center" MaxLines="1" MaxWidth="300"
-                               TextTrimming="CharacterEllipsis" Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                    <!-- 面包屑地址栏 -->
+                    <ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"
+                                  HorizontalScrollMode="Enabled" MaxWidth="360">
+                        <ItemsControl x:Name="BreadcrumbBar" ItemsSource="{x:Bind Breadcrumbs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CrumbVM">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button Content="{x:Bind Title}" Click="Crumb_Click" Padding="8,3"
+                                                Background="Transparent" BorderThickness="0"
+                                                FontSize="13" Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                                        <FontIcon Glyph="&#xE76C;" FontSize="10"
+                                                  Foreground="{ThemeResource AppInkTertiaryBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
                 </StackPanel>
 
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" QueryIcon="Find"
-                                PlaceholderText="搜索文件" Width="220"
+                                PlaceholderText="搜索文件（回车进搜索页）" Width="220"
                                 QuerySubmitted="SearchBox_QuerySubmitted" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
-                    <ComboBox x:Name="SortBox" SelectedIndex="0" Width="112" SelectionChanged="SortBox_SelectionChanged">
-                        <ComboBoxItem Content="按名称" Tag="name" />
-                        <ComboBoxItem Content="按时间" Tag="time" />
-                        <ComboBoxItem Content="按大小" Tag="size" />
-                    </ComboBox>
-                    <ToggleButton x:Name="ViewToggle" Click="ViewToggle_Click" ToolTipService.ToolTip="网格 / 列表">
+                    <Button ToolTipService.ToolTip="排序" AllowFocusOnInteraction="True">
+                        <FontIcon Glyph="&#xE8CB;" FontSize="14" />
+                        <Button.Flyout>
+                            <MenuFlyout x:Name="SortMenuLive">
+                                <ToggleMenuFlyoutItem Text="名称" Tag="name" Click="SortItem_Click" />
+                                <ToggleMenuFlyoutItem Text="大小" Tag="size" Click="SortItem_Click" />
+                                <ToggleMenuFlyoutItem Text="类型" Tag="type" Click="SortItem_Click" />
+                                <ToggleMenuFlyoutItem Text="修改日期" Tag="time" Click="SortItem_Click" />
+                                <MenuFlyoutSeparator />
+                                <ToggleMenuFlyoutItem Text="升序" Tag="asc" Click="SortDirItem_Click" />
+                                <ToggleMenuFlyoutItem Text="降序" Tag="desc" Click="SortDirItem_Click" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <ToggleButton x:Name="ViewToggle" Click="ViewToggle_Click" ToolTipService.ToolTip="网格 / 列表（V）">
                         <FontIcon x:Name="ViewIcon" Glyph="&#xF0E2;" FontSize="14" />
                     </ToggleButton>
-                    <Button x:Name="SelectAllButton" Click="SelectAll_Click" 
-                            ToolTipService.ToolTip="全选">
+                    <Button x:Name="SelectAllButton" Click="SelectAll_Click" ToolTipService.ToolTip="全选（Ctrl+A）">
                         <FontIcon Glyph="&#xE8E9;" FontSize="14" />
                     </Button>
-                    <Button x:Name="RefreshButton" Click="Refresh_Click" 
-                            ToolTipService.ToolTip="刷新">
+                    <Button x:Name="RefreshButton" Click="Refresh_Click" ToolTipService.ToolTip="刷新">
                         <FontIcon Glyph="&#xE72C;" FontSize="14" />
                     </Button>
                 </StackPanel>
@@ -98,51 +138,57 @@
             <!-- 操作栏（窗口过窄时可横向滚动） -->
             <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Hidden">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button x:Name="UploadButton" Click="Upload_Click" Style="{StaticResource CoralButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE898;" FontSize="14" />
-                        <TextBlock Text="上传" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="DownloadButton" Click="DownloadSelected_Click" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE896;" FontSize="14" />
-                        <TextBlock Text="下载" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="DeleteButton" Click="DeleteSelected_Click" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                        <TextBlock Text="删除" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="RenameButton" Click="RenameSelected_Click" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE8AC;" FontSize="14" />
-                        <TextBlock Text="重命名" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="CopyButton" Click="CopySelected_Click" IsEnabled="False" ToolTipService.ToolTip="复制到剪贴簿">
-                    <FontIcon Glyph="&#xE8C8;" FontSize="14" />
-                </Button>
-                <Button x:Name="CutButton" Click="CutSelected_Click" IsEnabled="False" ToolTipService.ToolTip="剪切到剪贴簿">
-                    <FontIcon Glyph="&#xE8C6;" FontSize="14" />
-                </Button>
-                <Button x:Name="PasteButton" Click="Paste_Click" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE77F;" FontSize="14" />
-                        <TextBlock Text="粘贴" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="UploadButton" Click="Upload_Click" Style="{StaticResource CoralButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE898;" FontSize="14" />
+                            <TextBlock Text="上传" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NewFolderButton" Click="NewFolder_Click" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8F4;" FontSize="14" />
+                            <TextBlock Text="新建文件夹" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DownloadButton" Click="DownloadSelected_Click" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE896;" FontSize="14" />
+                            <TextBlock Text="下载" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DeleteButton" Click="DeleteSelected_Click" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                            <TextBlock Text="删除" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="RenameButton" Click="RenameSelected_Click" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8AC;" FontSize="14" />
+                            <TextBlock Text="重命名" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="CopyButton" Click="CopySelected_Click" IsEnabled="False" ToolTipService.ToolTip="复制（Ctrl+C）">
+                        <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="CutButton" Click="CutSelected_Click" IsEnabled="False" ToolTipService.ToolTip="剪切（Ctrl+X）">
+                        <FontIcon Glyph="&#xE8C6;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="PasteButton" Click="Paste_Click" IsEnabled="False" ToolTipService.ToolTip="粘贴（Ctrl+V）">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE77F;" FontSize="14" />
+                            <TextBlock Text="粘贴" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </ScrollViewer>
 
             <!-- 内容 -->
-            <Grid Grid.Row="2">
-                <GridView x:Name="GridGrid" SelectionMode="Multiple" IsItemClickEnabled="True"
-                          ItemClick="Grid_ItemClick" SelectionChanged="Grid_SelectionChanged"
-                          IsDoubleTapEnabled="False" Padding="0,4,0,0">
+            <Grid Grid.Row="3">
+                <GridView x:Name="GridGrid" SelectionMode="Extended"
+                          DoubleTapped="Grid_DoubleTapped" RightTapped="Grid_RightTapped"
+                          SelectionChanged="Grid_SelectionChanged" Padding="0,4,0,0">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileItemVM">
                             <Border Width="116" Height="138" Padding="10" CornerRadius="{StaticResource TileRadius}"
@@ -172,8 +218,9 @@
                     </GridView.ItemsPanel>
                 </GridView>
 
-                <ListView x:Name="ListGrid" Visibility="Collapsed" SelectionMode="Multiple"
-                          IsItemClickEnabled="True" ItemClick="Grid_ItemClick" SelectionChanged="Grid_SelectionChanged">
+                <ListView x:Name="ListGrid" Visibility="Collapsed" SelectionMode="Extended"
+                          DoubleTapped="Grid_DoubleTapped" RightTapped="Grid_RightTapped"
+                          SelectionChanged="Grid_SelectionChanged">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileItemVM">
                             <Grid Padding="10,8" ColumnSpacing="12">
@@ -206,7 +253,7 @@
             </Grid>
 
             <!-- 底部状态 -->
-            <TextBlock x:Name="SelText" Grid.Row="3" FontSize="12"
+            <TextBlock x:Name="SelText" Grid.Row="4" FontSize="12"
                        Foreground="{ThemeResource AppInkTertiaryBrush}" />
         </Grid>
     </Grid>

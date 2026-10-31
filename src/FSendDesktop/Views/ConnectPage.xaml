@@ -57,6 +57,26 @@
                     <Button Content="连接" Style="{StaticResource CoralButtonStyle}" Click="ManualConnect_Click" />
                 </StackPanel>
             </Border>
+            <!-- 传输速度测试（官方 /test 协议） -->
+            <Border Background="{ThemeResource AppSurfaceBrush}"
+                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource CardRadius}" Padding="16">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE9D2;" Foreground="{ThemeResource AppAccentBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="SpeedText" Grid.Column="1" Text="测速需要先连接设备（延迟 / 下载 / 上传）"
+                               VerticalAlignment="Center" FontSize="13"
+                               Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ProgressRing x:Name="SpeedRing" Width="22" Height="22" IsActive="False" />
+                        <Button Content="开始测速" x:Name="SpeedTestButton" Click="SpeedTest_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
         </StackPanel>
 
         <!-- 设备列表 -->

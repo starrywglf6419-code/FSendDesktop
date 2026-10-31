@@ -15,13 +15,16 @@
         </Grid.RowDefinitions>
 
         <Grid>
-            <TextBlock Text="文本消息" FontSize="20" FontWeight="SemiBold"
+            <TextBlock Text="消息" FontSize="20" FontWeight="SemiBold"
                        Foreground="{ThemeResource AppInkBrush}" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
                 <TextBlock x:Name="ConnText" Text="未连接" VerticalAlignment="Center"
                            FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                <Button x:Name="ClearButton" 
-                        Click="Clear_Click" ToolTipService.ToolTip="清空全部消息">
+                <Button x:Name="AttachButton" Click="Attach_Click" ToolTipService.ToolTip="添加附件（文件/图片）">
+                    <FontIcon Glyph="&#xE710;" FontSize="14" />
+                </Button>
+                <Button x:Name="ClearButton" Click="Clear_Click"
+                        ToolTipService.ToolTip="清空全部消息">
                     <FontIcon Glyph="&#xE74D;" FontSize="14" />
                 </Button>
             </StackPanel>
@@ -36,7 +39,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="InputBox" PlaceholderText="输入消息，Enter 发送，Shift+Enter 换行"
+            <TextBox x:Name="InputBox" PlaceholderText="输入消息，Enter 发送 · 可粘贴图片/文件一起发"
                      KeyDown="InputBox_KeyDown" MaxLength="4000" TextWrapping="Wrap"
                      AcceptsReturn="False" Height="Auto" MinHeight="40" />
             <Button Grid.Column="1" x:Name="SendButton" Style="{StaticResource CoralButtonStyle}"

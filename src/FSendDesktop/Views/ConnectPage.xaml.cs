@@ -15,6 +15,8 @@ public sealed partial class ConnectPage : Page
     private bool _busy;
     private bool _connecting;
 
+    private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
+
     public ConnectPage()
     {
         InitializeComponent();
@@ -37,7 +39,7 @@ public sealed partial class ConnectPage : Page
 
     private void UpdateConnectedCard()
     {
-        var s = DeviceSession.Current;
+        var s = Owner?.Session;
         if (s is not null && s.Info is { } info)
         {
             ConnectedText.Text = $"当前连接：{info.DeviceName}（{s.Device.ConnectUrl}）";
@@ -51,7 +53,7 @@ public sealed partial class ConnectPage : Page
 
     private void Disconnect_Click(object sender, RoutedEventArgs e)
     {
-        DeviceSession.Current?.Dispose();
+        Owner?.SetSession(null);
         ConnectedCard.Visibility = Visibility.Collapsed;
         StatusText.Text = "已断开连接，选择设备重新连接";
     }
@@ -107,7 +109,6 @@ public sealed partial class ConnectPage : Page
     private void AddUnique(DeviceCandidate d)
     {
         if (Devices.Any(x => x.ConnectUrl.Equals(d.ConnectUrl, StringComparison.OrdinalIgnoreCase))) return;
-        // 历史条目被真实来源覆盖
         var old = Devices.FirstOrDefault(x => x.ConnectUrl.Equals(d.ConnectUrl, StringComparison.OrdinalIgnoreCase));
         if (old is not null) Devices.Remove(old);
         Devices.Add(d);
@@ -154,6 +155,21 @@ public sealed partial class ConnectPage : Page
                 AppVersion = session.Info?.AppVersion
             });
             StatusText.Text = $"已连接 {session.Info?.DeviceName}";
+
+            var owner = Owner;
+            if (owner is null) return;
+
+            if (owner.Session is { } existing && !existing.Device.ConnectUrl.Equals(device.ConnectUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                // 本窗口已连接另一台设备：开新窗口（多设备多开）
+                var w = new MainWindow(session);
+                App.AddWindow(w);
+                w.Activate();
+                StatusText.Text = $"已在新窗口连接 {session.Info?.DeviceName}（支持多设备同时传输）";
+                return;
+            }
+
+            owner.SetSession(session);
             UpdateConnectedCard();
 
             // 分享/打开方式负载：连接后立即发送
@@ -163,7 +179,7 @@ public sealed partial class ConnectPage : Page
             }
             else
             {
-                (App.MainWindow)?.NavigateTo("files");
+                owner.NavigateTo("files");
             }
         }
         catch (Exception ex)
@@ -205,7 +221,7 @@ public sealed partial class ConnectPage : Page
                 CloseButtonText = "好"
             };
             await dialog.ShowAsync();
-            (App.MainWindow)?.NavigateTo("received");
+            Owner?.NavigateTo("received");
         }
         catch (Exception ex)
         {
@@ -217,6 +233,38 @@ public sealed partial class ConnectPage : Page
                 CloseButtonText = "好"
             };
             await dialog.ShowAsync();
+        }
+    }
+
+    // ---------- 测速（官方 /test 协议） ----------
+
+    private async void SpeedTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (Owner?.Session is not { } s)
+        {
+            SpeedText.Text = "请先连接设备";
+            return;
+        }
+        SpeedTestButton.IsEnabled = false;
+        SpeedRing.IsActive = true;
+        SpeedText.Text = "测试中…";
+        try
+        {
+            var ping = await s.Client.PingTestAsync();
+            SpeedText.Text = $"延迟 {ping:0}ms · 下载测速中…";
+            var down = await s.Client.DownloadSpeedTestAsync(3);
+            SpeedText.Text = $"延迟 {ping:0}ms · 下载 {down:0.#} MB/s · 上传测速中…";
+            var up = await s.Client.UploadSpeedTestAsync(3);
+            SpeedText.Text = $"延迟 {ping:0}ms · 下载 {down:0.#} MB/s · 上传 {up:0.#} MB/s";
+        }
+        catch (Exception ex)
+        {
+            SpeedText.Text = "测速失败：" + ex.Message;
+        }
+        finally
+        {
+            SpeedTestButton.IsEnabled = true;
+            SpeedRing.IsActive = false;
         }
     }
 }

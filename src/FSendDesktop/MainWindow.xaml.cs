@@ -1,4 +1,7 @@
+using FSendDesktop.Infrastructure;
+using FSendDesktop.Models;
 using FSendDesktop.Services;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -7,7 +10,14 @@ namespace FSendDesktop;
 
 public sealed partial class MainWindow : Window
 {
-    public MainWindow()
+    /// <summary>本窗口绑定的设备会话（null=未连接）。</summary>
+    public DeviceSession? Session { get; private set; }
+
+    /// <summary>窗口级文件剪贴簿（复制/剪切）。</summary>
+    public List<Models.FileEntry> ClipFiles { get; set; } = new();
+    public bool ClipIsMove { get; set; }
+
+    public MainWindow(DeviceSession? session = null)
     {
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop() { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
@@ -16,52 +26,105 @@ public sealed partial class MainWindow : Window
         var size = new Windows.Graphics.SizeInt32(1180, 780);
         AppWindow.Resize(size);
         ApplyTheme(AppSettings.ThemeMode);
-        RootFrame.Navigate(typeof(Views.ConnectPage));
         Nav.SelectionChanged += Nav_SelectionChanged;
-        DeviceSession.GlobalStatusChanged += OnGlobalStatus;
+        SetSession(session);
+        RootFrame.Navigate(typeof(Views.ConnectPage));
     }
 
-    private bool _connBarDismissed;
+    /// <summary>绑定/更换会话，更新底部设备状态卡。</summary>
+    public void SetSession(DeviceSession? session)
+    {
+        if (Session is { } old)
+        {
+            old.ConnectedChanged -= OnSessionConnected;
+            old.MessageReceived -= OnAnyEvent;
+        }
+        Session = session;
+        if (session is { } s)
+        {
+            s.ConnectedChanged += OnSessionConnected;
+            s.MessageReceived += OnAnyEvent;
+            DeviceText.Text = s.Info?.DeviceName ?? s.Device.Name;
+            DeviceDot.Fill = AppSuccessBrush();
+            DeviceState.Text = "已连接";
+            ShowTopBanner($"{s.Info?.DeviceName ?? "设备"} 已连接", InfoBarSeverity.Success, autoHide: true);
+        }
+        else
+        {
+            DeviceText.Text = "未连接设备";
+            DeviceDot.Fill = AppInkTertiary();
+            DeviceState.Text = "未连接";
+        }
+    }
 
-    private void OnGlobalStatus(string message, bool connected)
+    private void OnSessionConnected(bool ok)
     {
         App.UiQueue?.TryEnqueue(() =>
         {
-            if (connected)
-            {
-                _connBarDismissed = false;
-                ConnBar.Title = message;
-                ConnBar.Message = "";
-                ConnBar.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success;
-                ConnBar.IsOpen = true;
-                // 成功提示 3 秒后自动收起
-                var t = DispatcherQueue.CreateTimer();
-                t.Interval = TimeSpan.FromSeconds(3);
-                t.Tick += (_, _) => { if (connected && ConnBar.Severity == Microsoft.UI.Xaml.Controls.InfoBarSeverity.Success) ConnBar.IsOpen = false; };
-                t.Start();
-            }
-            else if (!_connBarDismissed)
-            {
-                ConnBar.Title = "连接状态";
-                ConnBar.Message = message;
-                ConnBar.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning;
-                ConnBar.IsOpen = true;
-            }
+            DeviceDot.Fill = ok ? AppSuccessBrush() : AppDangerBrush();
+            DeviceState.Text = ok ? "已连接" : "重连中…";
+            if (!ok) ShowTopBanner($"与 {Session?.Info?.DeviceName ?? "设备"} 的连接断开，正在重连…", InfoBarSeverity.Warning);
         });
     }
 
-    private void ConnBar_Closed(InfoBar sender, object args) => _connBarDismissed = true;
+    private int _activityPulse;
+    private void OnAnyEvent(MessageItem m)
+    {
+        // 收到消息时轻闪底部圆点（跨页感知）
+        App.UiQueue?.TryEnqueue(() =>
+        {
+            DeviceDot.Opacity = 0.4;
+            var n = System.Threading.Interlocked.Increment(ref _activityPulse);
+            var t = DispatcherQueue.CreateTimer();
+            t.Interval = TimeSpan.FromMilliseconds(450);
+            t.Tick += (_, _) => { if (System.Threading.Volatile.Read(ref _activityPulse) == n) DeviceDot.Opacity = 1; };
+            t.Start();
+        });
+    }
+
+    private static Brush AppSuccessBrush() => Application.Current.Resources.TryGetValue("AppSuccessBrush", out var v) ? (Brush)v
+        : new SolidColorBrush(new Windows.UI.Color { A = 255, R = 93, G = 122, B = 78 });
+    private static Brush AppDangerBrush() => Application.Current.Resources.TryGetValue("AppDangerBrush", out var v2) ? (Brush)v2
+        : new SolidColorBrush(new Windows.UI.Color { A = 255, R = 179, G = 69, B = 58 });
+    private static Brush AppInkTertiary() => Application.Current.Resources.TryGetValue("AppInkTertiaryBrush", out var v3) ? (Brush)v3 : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+
+    /// <summary>顶部横幅（成功 3 秒自动收起）。</summary>
+    private DispatcherQueueTimer? _bannerTimer;
+    private void ShowTopBanner(string message, InfoBarSeverity severity, bool autoHide = false)
+    {
+        TopBanner.Message = message;
+        TopBanner.Severity = severity;
+        TopBanner.IsClosable = !autoHide;
+        TopBanner.IsOpen = true;
+        _bannerTimer?.Stop();
+        if (autoHide)
+        {
+            _bannerTimer = DispatcherQueue.CreateTimer();
+            _bannerTimer.Interval = TimeSpan.FromSeconds(3);
+            _bannerTimer.Tick += (_, _) =>
+            {
+                if (TopBanner.Severity == InfoBarSeverity.Success) TopBanner.IsOpen = false;
+                _bannerTimer?.Stop();
+            };
+            _bannerTimer.Start();
+        }
+    }
+
+    private void Banner_Closed(InfoBar sender, object args) => _bannerTimer?.Stop();
 
     /// <summary>应用主题（light/dark/system）。</summary>
     public static void ApplyTheme(string mode)
     {
-        if (App.MainWindow?.Content is not FrameworkElement root) return;
-        root.RequestedTheme = mode switch
+        foreach (var w in App.Windows.ToList())
         {
-            "light" => ElementTheme.Light,
-            "dark" => ElementTheme.Dark,
-            _ => ElementTheme.Default
-        };
+            if (w.Content is FrameworkElement root)
+                root.RequestedTheme = mode switch
+                {
+                    "light" => ElementTheme.Light,
+                    "dark" => ElementTheme.Dark,
+                    _ => ElementTheme.Default
+                };
+        }
     }
 
     public void BringToFrontAndHandleActivation()
@@ -91,11 +154,27 @@ public sealed partial class MainWindow : Window
             case "files":
                 RootFrame.Navigate(typeof(Views.FilesPage));
                 break;
+            case "gallery":
+                RootFrame.Navigate(typeof(Views.GalleryPage));
+                break;
+            case "albums":
+                RootFrame.Navigate(typeof(Views.AlbumsPage));
+                break;
+            case "search":
+                RootFrame.Navigate(typeof(Views.SearchPage));
+                break;
+            case "transfers":
+                RootFrame.Navigate(typeof(Views.TransfersPage));
+                break;
             case "messages":
                 RootFrame.Navigate(typeof(Views.MessagesPage));
                 break;
             case "received":
                 RootFrame.Navigate(typeof(Views.ReceivedPage));
+                break;
+            case "screen":
+                Views.ScreenWindow.Launch(this);
+                Nav.SelectedItem = Nav.MenuItems.OfType<NavigationViewItem>().First(i => (string?)i.Tag == (RootFrame.Content is Views.ConnectPage ? "connect" : "files"));
                 break;
             case "settings":
                 RootFrame.Navigate(typeof(Views.SettingsPage));

@@ -9,6 +9,8 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///Themes/Tokens.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- 让 Mica 在深浅色下都透出来（默认底色不透明会盖住背板） -->
+            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="Transparent" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

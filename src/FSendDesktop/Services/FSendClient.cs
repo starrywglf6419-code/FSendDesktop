@@ -114,9 +114,137 @@ public sealed class FSendClient : IDisposable
         public List<MusicEntry> Children { get; set; } = new();
     }
     public Task<PathResult?> ListAppsAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("installedAppListV2", ct);
-    public Task<PathResult?> ListDocumentsAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("document", ct);
-    public Task<PathResult?> ListZipsAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("zip", ct);
-    public Task<PathResult?> ListApksAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("apk", ct);
+    public Task<PathResult?> ListDocumentsAsync(CancellationToken ct = default)
+        => GetJsonAsync<PathResult>("documents?fileType=pdf,doc,docx,ppt,pptx,xls,xlsx,key,pages,numbers,csv,epub,mobi,azw3,txt,md", ct);
+    public Task<PathResult?> ListZipsAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("documents?fileType=zip,rar,7z", ct);
+    public Task<PathResult?> ListApksAsync(CancellationToken ct = default) => GetJsonAsync<PathResult>("documents?fileType=apk", ct);
+    public Task<PathResult?> ListByFileTypesAsync(string fileTypes, CancellationToken ct = default)
+        => GetJsonAsync<PathResult>($"documents?fileType={Uri.EscapeDataString(fileTypes)}", ct);
+
+    /// <summary>高级搜索（官方 /search 全参数）。</summary>
+    public Task<PathResult?> SearchAdvancedAsync(SearchQuery q, CancellationToken ct = default)
+        => GetJsonAsync<PathResult>($"search?{q.ToQueryString()}", ct);
+
+    /// <summary>新建文件夹（官方协议 GET /newFolder）。</summary>
+    public async Task<FileEntry?> NewFolderAsync(string parentPath, string folderName, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get,
+            $"newFolder?path={Uri.EscapeDataString(parentPath)}&folderName={Uri.EscapeDataString(folderName)}");
+        AddCommonHeaders(req);
+        using var resp = await _http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        var r = JsonSerializer.Deserialize<PathResult>(body, JsonOpts);
+        if (r is null || r.Code != 0) throw new InvalidOperationException($"新建文件夹失败: {r?.Message ?? body}");
+        return r.Children.FirstOrDefault();
+    }
+
+    // ---------- 相册（官方 /album 协议） ----------
+
+    public Task<AlbumListResult?> ListAlbumsAsync(string? folderId = null, CancellationToken ct = default)
+        => GetJsonAsync<AlbumListResult>(folderId is null ? "album/list" : $"album/list?folderId={Uri.EscapeDataString(folderId)}", ct);
+
+    public Task<PathResult?> ListAlbumPhotosAsync(string albumPath, CancellationToken ct = default)
+        => GetJsonAsync<PathResult>($"path?path={Uri.EscapeDataString(albumPath)}&showHiddenFiles=false&loadFrom=gallery", ct);
+
+    public async Task CreateAlbumAsync(string name, int type, string? parentAlbumId, CancellationToken ct = default)
+    {
+        var payload = new { name, type, parentAlbumId };
+        var r = await PostJsonAsync<ApiResult>("album/new", payload, ct);
+        EnsureOk(r, "新建相册");
+    }
+
+    public async Task DeleteAlbumsAsync(IReadOnlyList<string> albumIds, IReadOnlyList<string> folderIds, CancellationToken ct = default)
+    {
+        var r = await PostJsonAsync<ApiResult>("album/delete", new { albumIds, folderIds }, ct);
+        EnsureOk(r, "删除相册");
+    }
+
+    public async Task RenameAlbumAsync(string albumId, string newName, bool isFolder, CancellationToken ct = default)
+    {
+        var r = await PostJsonAsync<ApiResult>("album/rename", new { albumId, newName, isFolder }, ct);
+        EnsureOk(r, "重命名相册");
+    }
+
+    public async Task AddPhotosToAlbumAsync(string albumId, IReadOnlyList<string> photoIds, bool isCopy = true, CancellationToken ct = default)
+    {
+        var r = await PostJsonAsync<ApiResult>("album/addPhoto", new { albumId, photoIds, isCopy }, ct);
+        EnsureOk(r, "添加到相册");
+    }
+
+    public async Task RemovePhotosFromAlbumAsync(string albumId, IReadOnlyList<string> photoIds, CancellationToken ct = default)
+    {
+        var r = await PostJsonAsync<ApiResult>("album/removePhoto", new { albumId, photoIds }, ct);
+        EnsureOk(r, "从相册移除");
+    }
+
+    public async Task MoveAlbumsAsync(IReadOnlyList<string> albumIds, string? targetFolderId, string? targetPath, CancellationToken ct = default)
+    {
+        var r = await PostJsonAsync<ApiResult>("album/moveAlbum", new { albumIds, targetFolderId, targetPath }, ct);
+        EnsureOk(r, "移动相册");
+    }
+
+    // ---------- 测速（官方 /test 协议） ----------
+
+    /// <summary>延迟测试（POST /test/ping → pong）。</summary>
+    public async Task<double> PingTestAsync(CancellationToken ct = default)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var req = new HttpRequestMessage(HttpMethod.Post, "test/ping");
+        AddCommonHeaders(req);
+        using var resp = await _http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        sw.Stop();
+        if (!resp.IsSuccessStatusCode || !body.Contains("pong")) throw new InvalidOperationException("ping 失败");
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
+    /// <summary>下载测速：/test/download 为无限随机流，读取指定时长后按实际字节算速率。</summary>
+    public async Task<double> DownloadSpeedTestAsync(int seconds = 3, CancellationToken ct = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(seconds + 5));
+        using var req = new HttpRequestMessage(HttpMethod.Get, "test/download");
+        AddCommonHeaders(req);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        resp.EnsureSuccessStatusCode();
+        using var stream = await resp.Content.ReadAsStreamAsync(timeout.Token);
+        var buffer = new byte[512 * 1024];
+        long total = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (sw.Elapsed.TotalSeconds < seconds)
+            {
+                var read = await stream.ReadAsync(buffer, timeout.Token);
+                if (read <= 0) break;
+                total += read;
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        sw.Stop();
+        return total / 1024.0 / 1024.0 / Math.Max(0.2, sw.Elapsed.TotalSeconds);   // MB/s
+    }
+
+    /// <summary>上传测速：向 /test/upload 发送随机数据。</summary>
+    public async Task<double> UploadSpeedTestAsync(int seconds = 3, CancellationToken ct = default)
+    {
+        var payload = new byte[256 * 1024];
+        Random.Shared.NextBytes(payload);
+        long total = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.Elapsed.TotalSeconds < seconds)
+        {
+            using var content = new ByteArrayContent(payload);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            using var req = new HttpRequestMessage(HttpMethod.Post, "test/upload") { Content = content };
+            AddCommonHeaders(req);
+            using var resp = await _http.SendAsync(req, ct);
+            resp.EnsureSuccessStatusCode();
+            total += payload.Length;
+        }
+        sw.Stop();
+        return total / 1024.0 / 1024.0 / Math.Max(0.2, sw.Elapsed.TotalSeconds);   // MB/s
+    }
 
     public Task<PathResult?> SearchAsync(string keyword, CancellationToken ct = default)
         => GetJsonAsync<PathResult>($"search?keyword={Uri.EscapeDataString(keyword)}", ct);

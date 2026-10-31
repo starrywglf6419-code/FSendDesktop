@@ -18,7 +18,7 @@
                   Title="文件闪传"
                   Subtitle="桌面客户端">
             <TitleBar.IconSource>
-                <FontIconSource Glyph="&#xE8F1;" />
+                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon256.png" />
             </TitleBar.IconSource>
         </TitleBar>
 
@@ -38,23 +38,59 @@
                 <NavigationViewItem Content="文件" Tag="files">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="文本消息" Tag="messages">
+                <NavigationViewItem Content="图库" Tag="gallery">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xEB9F;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="相册" Tag="albums">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE93C;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="搜索" Tag="search">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE721;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="传输" Tag="transfers">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItemSeparator />
+                <NavigationViewItem Content="消息" Tag="messages">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="已接收" Tag="received">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="投影" Tag="screen">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItemSeparator />
                 <NavigationViewItem Content="设置" Tag="settings">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="DeviceFooter" IsSelected="False" SelectsOnInvoked="False">
+                    <NavigationViewItem.Content>
+                        <Grid ColumnSpacing="8" MinWidth="170">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Ellipse x:Name="DeviceDot" Width="10" Height="10" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
+                                <TextBlock x:Name="DeviceText" Text="未连接设备" MaxLines="1"
+                                           TextTrimming="CharacterEllipsis" FontSize="13"
+                                           Foreground="{ThemeResource AppInkBrush}" />
+                                <TextBlock x:Name="DeviceState" Text="未连接" FontSize="11"
+                                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+                    </NavigationViewItem.Content>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
             <NavigationView.Content>
                 <Grid>
                     <Frame x:Name="RootFrame" />
-                    <InfoBar x:Name="ConnBar" VerticalAlignment="Bottom" Margin="16,0,16,16"
+                    <InfoBar x:Name="TopBanner" VerticalAlignment="Top" Margin="24,8,24,0"
                              IsOpen="False" Severity="Informational" IsClosable="True"
-                             Closed="ConnBar_Closed" />
+                             Closed="Banner_Closed" />
                 </Grid>
             </NavigationView.Content>
         </NavigationView>

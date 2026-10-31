@@ -13,6 +13,14 @@ public class SideEntryVM
     public string? Category { get; set; }
 }
 
+/// <summary>面包屑条目。</summary>
+public class CrumbVM
+{
+    public string Title { get; set; } = "";
+    /// <summary>目标路径；null 表示当前层级（不可点）。</summary>
+    public string? Path { get; set; }
+}
+
 /// <summary>文件条目视图模型。</summary>
 public class FileItemVM
 {

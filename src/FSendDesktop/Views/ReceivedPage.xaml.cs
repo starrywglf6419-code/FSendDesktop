@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
 using FSendDesktop.ViewModels;
@@ -11,6 +12,9 @@ public sealed partial class ReceivedPage : Page
 {
     public ObservableCollection<MessageItem> Items { get; } = new();
 
+    private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
+    private DeviceSession? Session => Owner?.Session;
+
     public ReceivedPage()
     {
         InitializeComponent();
@@ -21,7 +25,7 @@ public sealed partial class ReceivedPage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         s.MessageReceived += OnChanged;
         s.MessageUpdated += OnChanged;
         s.MessageDeleted += OnChanged;
@@ -31,7 +35,7 @@ public sealed partial class ReceivedPage : Page
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         s.MessageReceived -= OnChanged;
         s.MessageUpdated -= OnChanged;
         s.MessageDeleted -= OnChanged;
@@ -44,7 +48,7 @@ public sealed partial class ReceivedPage : Page
 
     private async void Reload()
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         try
         {
             var list = await s.Client.GetMessageListAsync();
@@ -55,7 +59,7 @@ public sealed partial class ReceivedPage : Page
 
     private async Task ReloadAsync()
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         try
         {
             var list = await s.Client.GetMessageListAsync();
@@ -81,7 +85,7 @@ public sealed partial class ReceivedPage : Page
 
     private async void DownloadSelected_Click(object sender, RoutedEventArgs e)
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         var sel = MsgView.SelectedItems.OfType<MessageItem>()
             .Where(m => !string.IsNullOrEmpty(m.RemoteFilePath)).ToList();
         if (sel.Count == 0)
@@ -121,7 +125,7 @@ public sealed partial class ReceivedPage : Page
 
     private async void DeleteSelected_Click(object sender, RoutedEventArgs e)
     {
-        if (DeviceSession.Current is not { } s) return;
+        if (Session is not { } s) return;
         var ids = MsgView.SelectedItems.OfType<MessageItem>().Select(m => m.Id).ToList();
         if (ids.Count == 0) return;
         try

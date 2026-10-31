@@ -1,3 +1,4 @@
+using FSendDesktop.Infrastructure;
 using FSendDesktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -32,7 +33,7 @@ public sealed partial class SettingsPage : Page
     private async void PickDownloadFolder_Click(object sender, RoutedEventArgs e)
     {
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.Downloads };
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(WindowHelper.FindOwnerWindow(this) ?? App.MainWindow));
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         AppSettings.DownloadFolder = folder.Path;

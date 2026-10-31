@@ -8,10 +8,17 @@ namespace FSendDesktop;
 
 public partial class App : Application
 {
-    public static MainWindow? MainWindow { get; private set; }
+    /// <summary>所有活动窗口（多开设备时一窗一设备）。</summary>
+    public static List<MainWindow> Windows { get; } = new();
 
-    /// <summary>UI 线程队列，供非 UI 上下文回投。</summary>
-    public static DispatcherQueue? UiQueue { get; private set; }
+    /// <summary>主窗口（第一个）。</summary>
+    public static MainWindow? MainWindow => Windows.Count > 0 ? Windows[0] : null;
+
+    public static void AddWindow(MainWindow window)
+    {
+        lock (Windows) Windows.Add(window);
+        window.Closed += (_, _) => { lock (Windows) Windows.Remove(window); };
+    }
 
     public App()
     {
@@ -35,6 +42,9 @@ public partial class App : Application
         AppState.CaptureActivation(AppInstance.GetCurrent().GetActivatedEventArgs());
     }
 
+    /// <summary>UI 线程队列，供非 UI 上下文回投。</summary>
+    public static DispatcherQueue? UiQueue { get; private set; }
+
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         EnsureWindow();
@@ -54,8 +64,9 @@ public partial class App : Application
     {
         if (MainWindow is null)
         {
-            MainWindow = new MainWindow();
-            MainWindow.Activate();
+            var w = new MainWindow();
+            AddWindow(w);
+            w.Activate();
         }
     }
 }

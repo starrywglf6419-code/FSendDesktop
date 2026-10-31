@@ -161,3 +161,66 @@ public class DeviceCandidate
         _ => Source
     };
 }
+
+/// <summary>相册条目（/album/list）。lastModified 为秒。</summary>
+public class AlbumEntry
+{
+    [JsonPropertyName("albumId")] public string AlbumId { get; set; } = "";
+    [JsonPropertyName("displayName")] public string DisplayName { get; set; } = "";
+    [JsonPropertyName("count")] public int Count { get; set; }
+    [JsonPropertyName("isFolder")] public bool IsFolder { get; set; }
+    [JsonPropertyName("isSmartAlbum")] public bool IsSmartAlbum { get; set; }
+    [JsonPropertyName("lastModified")] public long LastModifiedSec { get; set; }
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+    [JsonPropertyName("parentId")] public string? ParentId { get; set; }
+    [JsonPropertyName("children")] public List<AlbumEntry> Children { get; set; } = new();
+    [JsonPropertyName("coverPath")] public string? CoverPath { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string KindText => IsSmartAlbum ? " · 智能" : (IsFolder ? " · 文件夹" : "");
+}
+
+public class AlbumListResult : ApiResult
+{
+    [JsonPropertyName("albumId")] public string AlbumId { get; set; } = "";
+    [JsonPropertyName("children")] public List<AlbumEntry> Children { get; set; } = new();
+}
+
+/// <summary>高级搜索条件（对应官方 /search 全参数）。</summary>
+public class SearchQuery
+{
+    public string Keyword { get; set; } = "";
+    public List<string> FileTypes { get; set; } = new();          // photo/video/music/document/rar/apk/app
+    public string? FileExtension { get; set; }
+    public string? DateModified { get; set; }                     // today/yesterday/last_7_days/last_30_days/custom
+    public string? DateCondition { get; set; }
+    public string? DateStart { get; set; }
+    public string? DateEnd { get; set; }
+    public string? FileSize { get; set; }
+    public string? FileSizeCondition { get; set; }                // greater_than/less_than/between
+    public string? FileSizeUnit { get; set; }                     // gb/mb/kb
+    public string? FileSizeStart { get; set; }
+    public string? FileSizeEnd { get; set; }
+    public bool InGallery { get; set; }
+    public string? DirectoryPath { get; set; }
+
+    public string ToQueryString()
+    {
+        var p = new Dictionary<string, string>();
+        if (!string.IsNullOrWhiteSpace(Keyword)) p["keyword"] = Keyword;
+        if (FileTypes.Count > 0) p["fileType"] = string.Join(",", FileTypes);
+        if (!string.IsNullOrEmpty(FileExtension)) p["fileExtension"] = FileExtension;
+        if (!string.IsNullOrEmpty(DateModified)) p["dateModified"] = DateModified;
+        if (!string.IsNullOrEmpty(DateCondition)) p["dateCondition"] = DateCondition;
+        if (!string.IsNullOrEmpty(DateStart)) p["dateStart"] = DateStart;
+        if (!string.IsNullOrEmpty(DateEnd)) p["dateEnd"] = DateEnd;
+        if (!string.IsNullOrEmpty(FileSize)) p["fileSize"] = FileSize;
+        if (!string.IsNullOrEmpty(FileSizeCondition)) p["fileSizeCondition"] = FileSizeCondition;
+        if (!string.IsNullOrEmpty(FileSizeUnit)) p["fileSizeUnit"] = FileSizeUnit;
+        if (!string.IsNullOrEmpty(FileSizeStart)) p["fileSizeStart"] = FileSizeStart;
+        if (!string.IsNullOrEmpty(FileSizeEnd)) p["fileSizeEnd"] = FileSizeEnd;
+        if (InGallery) p["inGallery"] = "true";
+        if (!string.IsNullOrEmpty(DirectoryPath)) p["directoryPath"] = DirectoryPath;
+        return string.Join("&", p.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
+    }
+}

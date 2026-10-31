@@ -58,6 +58,41 @@
                 </StackPanel>
             </Border>
 
+            <!-- 快捷键 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="键盘快捷键（文件页）" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <Grid ColumnSpacing="16" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="打开 / 上一级" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Enter / Esc" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="下载" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Ctrl+D" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="删除" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Delete" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="全选" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Ctrl+A" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"><TextBlock Text="复制 / 剪切 / 粘贴" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Ctrl+C / X / V" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="新建文件夹" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Ctrl+N" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8"><TextBlock Text="切换视图" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="V" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="切换排序方向" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="菜单内选择" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8"><TextBlock Text="消息页粘贴附件" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="Ctrl+V" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="8"><TextBlock Text="媒体查看器" Foreground="{ThemeResource AppInkSecondaryBrush}" /><TextBlock Text="← / → 切换" Foreground="{ThemeResource AppAccentBrush}" /></StackPanel>
+                    </Grid>
+                    <TextBlock Text="对齐官方网页快捷键面板的设计。" FontSize="12"
+                               Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                </StackPanel>
+            </Border>
+
             <!-- 关于 -->
             <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
                     BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16">

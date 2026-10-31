@@ -4,12 +4,10 @@ using FSendDesktop.Models;
 
 namespace FSendDesktop.Services;
 
-/// <summary>连接会话：当前设备 + 客户端 + WS 生命周期与消息事件。</summary>
+/// <summary>连接会话：一台设备的客户端 + WS 生命周期与消息事件（一窗一会话）。</summary>
 public sealed class DeviceSession : IDisposable
 {
     private CancellationTokenSource? _wsCts;
-
-    public static DeviceSession? Current { get; private set; }
 
     public DeviceCandidate Device { get; }
     public DeviceInfoResult? Info { get; private set; }
@@ -20,9 +18,6 @@ public sealed class DeviceSession : IDisposable
     public event Action<MessageItem>? MessageUpdated;
     public event Action<long>? MessageDeleted;
     public event Action? MessagesCleared;
-
-    /// <summary>全局连接状态广播（供主窗口 InfoBar）：消息 + 是否已连接。</summary>
-    public static event Action<string, bool>? GlobalStatusChanged;
 
     public bool IsConnected { get; private set; }
 
@@ -42,9 +37,6 @@ public sealed class DeviceSession : IDisposable
         var session = new DeviceSession(device, info);
         probe.Dispose();
         session.StartWebSocket();
-        Current?.Dispose();
-        Current = session;
-        GlobalStatusChanged?.Invoke($"已连接 {info.DeviceName}", true);
         return session;
     }
 
@@ -64,7 +56,6 @@ public sealed class DeviceSession : IDisposable
                 {
                     IsConnected = ok;
                     ConnectedChanged?.Invoke(ok);
-                    if (!ok) GlobalStatusChanged?.Invoke($"与 {Info?.DeviceName ?? Device.Name} 的连接断开，正在重连…", false);
                 },
                 cts.Token);
         });
@@ -76,7 +67,6 @@ public sealed class DeviceSession : IDisposable
     {
         try { _wsCts?.Cancel(); } catch { }
         Client.Dispose();
-        if (Current == this) Current = null;
     }
 }
 
