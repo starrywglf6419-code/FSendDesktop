@@ -12,18 +12,28 @@ using Windows.Storage.Streams;
 
 namespace FSendDesktop.Views;
 
-/// <summary>消息页（原文本消息）：支持文本与多媒体（文件传输助手逻辑：粘贴/加号附件）。</summary>
+/// <summary>消息页（原文本消息）：文本 + 多媒体（文件传输助手逻辑），气泡媒体可点击预览。</summary>
 public sealed partial class MessagesPage : Page
 {
-    private readonly List<long> _knownIds = new();
-    private int _pendingCount;
-
     private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
     private DeviceSession? Session => Owner?.Session;
 
     public MessagesPage()
     {
         InitializeComponent();
+        // 输入框右键菜单（WinUI TextBox 默认没有）
+        var menu = new MenuFlyout();
+        var paste = new MenuFlyoutItem { Text = "粘贴附件 / 文本" };
+        paste.Click += async (_, _) => await HandlePasteAsync();
+        menu.Items.Add(paste);
+        var selectAll = new MenuFlyoutItem { Text = "全选" };
+        selectAll.Click += (_, _) => InputBox.SelectAll();
+        menu.Items.Add(selectAll);
+        var clearMenu = new MenuFlyoutItem { Text = "清空输入" };
+        clearMenu.Click += (_, _) => InputBox.Text = "";
+        menu.Items.Add(clearMenu);
+        InputBox.ContextFlyout = menu;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -86,13 +96,8 @@ public sealed partial class MessagesPage : Page
         {
             var list = await s.Client.GetMessageListAsync();
             MsgList.Children.Clear();
-            _knownIds.Clear();
             var items = list?.MessageList ?? new();
-            foreach (var m in items)
-            {
-                _knownIds.Add(m.Id);
-                AddMessageRow(m, scroll: false);
-            }
+            foreach (var m in items) AddMessageRow(m, scroll: false);
             ScrollToEnd();
         }
         catch { }
@@ -102,11 +107,13 @@ public sealed partial class MessagesPage : Page
         ? (Brush)v : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     private static Brush PhoneBrush() => Application.Current.Resources.TryGetValue("AppSurfaceBrush", out var v)
         ? (Brush)v : new SolidColorBrush(Microsoft.UI.Colors.White);
+    private static Brush AccentBrush() => Application.Current.Resources.TryGetValue("AppAccentBrush", out var v)
+        ? (Brush)v : new SolidColorBrush(Microsoft.UI.Colors.Gray);
 
     private void AddMessageRow(MessageItem m, bool scroll = true)
     {
         bool fromPc = m.From == "pc";
-        var body = new StackPanel { Spacing = 4 };
+        var body = new StackPanel { Spacing = 6 };
 
         if (m.Type == 0)
         {
@@ -119,27 +126,49 @@ public sealed partial class MessagesPage : Page
         }
         else
         {
-            body.Children.Add(new StackPanel
+            // 多媒体消息：图片直接渲染预览缩略图；视频/音频/其他显示图标行
+            var isImage = !string.IsNullOrEmpty(m.FileName) && FileIcons.IsImage(m.FileName);
+            var isVideo = !string.IsNullOrEmpty(m.FileName) && Path.GetExtension(m.FileName).ToLowerInvariant()
+                is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
+
+            if (isImage && m.RemoteFilePath is { Length: > 0 })
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
+                var preview = new Border
                 {
-                    new Border
+                    Width = 240, Height = 160, CornerRadius = new CornerRadius(8),
+                    Background = PhoneBrush(),
+                    Child = new Image { Stretch = Stretch.UniformToFill }
+                };
+                body.Children.Add(preview);
+                LoadBubbleThumb((Image)preview.Child, m);
+            }
+            else
+            {
+                body.Children.Add(new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
                     {
-                        Width = 38, Height = 38, CornerRadius = new CornerRadius(8),
-                        Background = PcBrush(),
-                        Child = new FontIcon { Glyph = "\uE8B9", FontSize = 16, Foreground = AppAccentBrush() }
-                    },
-                    new TextBlock
-                    {
-                        Text = $"{m.FileName ?? "文件"}（{FileItemVM.FormatSize(m.FileSize)}）",
-                        VerticalAlignment = VerticalAlignment.Center,
-                        MaxWidth = 320,
-                        TextWrapping = TextWrapping.Wrap,
+                        new Border
+                        {
+                            Width = 44, Height = 44, CornerRadius = new CornerRadius(8),
+                            Background = PcBrush(),
+                            Child = new FontIcon
+                            {
+                                Glyph = isVideo ? "\uE714" : "\uE8B9",
+                                FontSize = 18, Foreground = AccentBrush()
+                            }
+                        },
+                        new TextBlock
+                        {
+                            Text = $"{m.FileName ?? "文件"}（{FileItemVM.FormatSize(m.FileSize)}）",
+                            VerticalAlignment = VerticalAlignment.Center,
+                            MaxWidth = 320, TextWrapping = TextWrapping.Wrap,
+                        }
                     }
-                }
-            });
+                });
+            }
         }
 
         var meta = new TextBlock
@@ -159,20 +188,27 @@ public sealed partial class MessagesPage : Page
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 8, 12, 8),
             HorizontalAlignment = fromPc ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            MaxWidth = 420,
+            MaxWidth = 440,
             Child = body
         };
 
-        // 文件消息可点击下载（服务器端已有路径时）
+        // 媒体消息点击 → 查看器（服务器端已有路径时）
         if (m.Type == 1 && !string.IsNullOrEmpty(m.RemoteFilePath))
         {
-            bubble.Tapped += async (_, _) => await TransferHelper.DownloadOneAsync(Session, new FileEntry
+            bubble.Tapped += async (_, _) =>
             {
-                AbsolutePath = m.RemoteFilePath!,
-                Name = m.FileName ?? "file",
-                Size = m.FileSize
-            }, XamlRoot);
-            bubble.Tag = "clickable";
+                if (Session is null) return;
+                var entry = new FileEntry
+                {
+                    AbsolutePath = m.RemoteFilePath!,
+                    Name = m.FileName ?? "file",
+                    Size = m.FileSize
+                };
+                if (FileIcons.IsMedia(entry.Name))
+                    await MediaViewerWindow.LaunchAsync(Session, new List<FileEntry> { entry }, entry);
+                else
+                    await TransferHelper.DownloadOneAsync(Session, entry, XamlRoot);
+            };
         }
 
         var host = new Grid { Children = { bubble } };
@@ -180,8 +216,20 @@ public sealed partial class MessagesPage : Page
         if (scroll) ScrollToEnd();
     }
 
-    private static Brush AppAccentBrush() => Application.Current.Resources.TryGetValue("AppAccentBrush", out var v)
-        ? (Brush)v : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+    private async void LoadBubbleThumb(Image img, MessageItem m)
+    {
+        if (Session is null || m.RemoteFilePath is null) return;
+        try
+        {
+            var stream = await ThumbLoader.Instance.GetAsync(
+                Session.Client.BaseUrl, m.RemoteFilePath, m.Timestamp, CancellationToken.None);
+            if (stream is null) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            img.Source = bmp;
+        }
+        catch { }
+    }
 
     private void AddSystemRow(string text)
     {
@@ -202,7 +250,7 @@ public sealed partial class MessagesPage : Page
 
     private async void InputBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter && DeviceSessionConnected())
+        if (e.Key == Windows.System.VirtualKey.Enter && Session is not null)
         {
             e.Handled = true;
             await SendCurrentAsync();
@@ -212,11 +260,9 @@ public sealed partial class MessagesPage : Page
             && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
         {
-            await PasteAttachmentAsync();
+            await HandlePasteAsync();
         }
     }
-
-    private bool DeviceSessionConnected() => Session is not null;
 
     private async void Send_Click(object sender, RoutedEventArgs e) => await SendCurrentAsync();
 
@@ -234,7 +280,6 @@ public sealed partial class MessagesPage : Page
             SendButton.IsEnabled = false;
             await s.SendTextAsync(text);
             InputBox.Text = "";
-            // 立即重建（服务器广播可能稍慢），WS 到达后防抖重建再去重
             await RebuildAsync();
         }
         catch (Exception ex)
@@ -260,7 +305,7 @@ public sealed partial class MessagesPage : Page
         await SendFilesAsync(paths);
     }
 
-    private async Task PasteAttachmentAsync()
+    private async Task HandlePasteAsync()
     {
         if (Session is null) return;
         try
@@ -286,7 +331,12 @@ public sealed partial class MessagesPage : Page
                 await SendFilesAsync(new List<string> { tmp });
                 return;
             }
-            AddSystemRow("剪贴板里没有可发送的文件或图片");
+            // 纯文本 → 填入输入框
+            if (content.Contains(StandardDataFormats.Text))
+            {
+                var text = await content.GetTextAsync();
+                InputBox.Text += text;
+            }
         }
         catch (Exception ex)
         {
@@ -304,7 +354,6 @@ public sealed partial class MessagesPage : Page
             var sys = AddProgressRow($"正在发送 {name}");
             try
             {
-                var sw = System.Diagnostics.Stopwatch.StartNew();
                 await Session.Client.SendFileMessageAsync(p, new Progress<(long done, long total)>(x =>
                 {
                     var pct = x.total > 0 ? x.done * 100.0 / x.total : 0;
@@ -338,6 +387,102 @@ public sealed partial class MessagesPage : Page
     {
         DispatcherQueue.TryEnqueue(() => { tb.Text = text; ScrollToEnd(); });
     }
+
+    // ---------- 全屏输入 ----------
+
+    private async void Expand_Click(object sender, RoutedEventArgs e) => await ShowFullInputAsync();
+
+    private async Task ShowFullInputAsync()
+    {
+        var box = new TextBox
+        {
+            Text = InputBox.Text,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 300,
+            MaxLength = 4000,
+            PlaceholderText = "输入消息…（Enter 换行，Ctrl+Enter 发送）"
+        };
+        var attachBtn = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = { new FontIcon { Glyph = "\uE710", FontSize = 14 }, new TextBlock { Text = "添加附件" } }
+            }
+        };
+        var clearBtn = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 6,
+                Children = { new FontIcon { Glyph = "\uE711", FontSize = 14 }, new TextBlock { Text = "清空" } }
+            }
+        };
+        var btnRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 0),
+            Children = { attachBtn, clearBtn }
+        };
+        var panel = new StackPanel { Spacing = 4 };
+        panel.Children.Add(box);
+        panel.Children.Add(btnRow);
+
+        var pendingFiles = new List<string>();
+        attachBtn.Click += async (_, _) =>
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+            var files = await picker.PickMultipleFilesAsync();
+            pendingFiles.AddRange(files.Where(f => f.Path is not null).Select(f => f.Path!));
+            attachBtn.Content = new TextBlock { Text = $"附件 {pendingFiles.Count} 个" };
+        };
+        clearBtn.Click += (_, _) => { box.Text = ""; pendingFiles.Clear(); attachBtn.Content = "添加附件"; };
+        box.KeyDown += async (_, ke) =>
+        {
+            if (ke.Key == Windows.System.VirtualKey.Enter
+                && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+            {
+                ke.Handled = true;
+                // 发送并关窗
+                await SendFromFullInput(box.Text.Trim(), pendingFiles);
+                try { (box.XamlRoot.Content as Grid)?.Children.Clear(); } catch { }
+            }
+        };
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "全屏输入",
+            Content = panel,
+            PrimaryButtonText = "发送",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+            await SendFromFullInput(box.Text.Trim(), pendingFiles);
+    }
+
+    private async Task SendFromFullInput(string text, List<string> files)
+    {
+        if (Session is not { } s) return;
+        try
+        {
+            if (text.Length > 0) await s.SendTextAsync(text);
+            await SendFilesAsync(files);
+            InputBox.Text = "";
+            await RebuildAsync();
+        }
+        catch (Exception ex)
+        {
+            AddSystemRow("发送失败：" + ex.Message);
+        }
+    }
+
+    private void ClearInput_Click(object sender, RoutedEventArgs e) => InputBox.Text = "";
 
     private async void Clear_Click(object sender, RoutedEventArgs e)
     {

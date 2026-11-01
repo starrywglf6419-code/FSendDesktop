@@ -11,6 +11,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -31,45 +32,60 @@
             </StackPanel>
         </Grid>
 
-        <!-- 手动连接 -->
-        <StackPanel Grid.Row="1" Spacing="6">
-            <Border x:Name="ConnectedCard" Visibility="Collapsed"
-                    Background="{ThemeResource AppAccentSoftBrush}"
-                    BorderBrush="{ThemeResource AppAccentBrush}" BorderThickness="1"
-                    CornerRadius="{StaticResource CardRadius}" Padding="14,8">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <FontIcon Glyph="&#xE8F1;" FontSize="15" Foreground="{ThemeResource AppAccentBrush}" />
-                        <TextBlock x:Name="ConnectedText" VerticalAlignment="Center" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource AppInkBrush}" />
-                    </StackPanel>
-                    <Button Content="断开" x:Name="DisconnectButton" Click="Disconnect_Click"
-                            HorizontalAlignment="Right" Padding="14,4" />
+        <!-- 已连接提示（横跨两列） -->
+        <Border x:Name="ConnectedCard" Grid.Row="1" Visibility="Collapsed"
+                Background="{ThemeResource AppAccentSoftBrush}"
+                BorderBrush="{ThemeResource AppAccentBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource CardRadius}" Padding="14,8">
+            <Grid>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <FontIcon Glyph="&#xE8F1;" FontSize="15" Foreground="{ThemeResource AppAccentBrush}" />
+                    <TextBlock x:Name="ConnectedText" VerticalAlignment="Center" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppInkBrush}" />
+                </StackPanel>
+                <Button Content="断开" x:Name="DisconnectButton" Click="Disconnect_Click"
+                        HorizontalAlignment="Right" Padding="14,4" />
+            </Grid>
+        </Border>
+
+        <!-- 手动连接 + 测速（等宽等高两列） -->
+        <Grid Grid.Row="2" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左：手动连接 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}"
+                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource CardRadius}" Padding="14">
+                <Grid ColumnSpacing="10" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8F1;" Foreground="{ThemeResource AppAccentBrush}" VerticalAlignment="Center" />
+                    <TextBox x:Name="ManualInput" Grid.Column="1" PlaceholderText="手机地址，如 192.168.1.8:2333"
+                             KeyDown="ManualInput_KeyDown" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Content="连接" Style="{StaticResource CoralButtonStyle}"
+                            Click="ManualConnect_Click" VerticalAlignment="Center" />
                 </Grid>
             </Border>
-            <Border Background="{ThemeResource AppSurfaceBrush}"
+
+            <!-- 右：传输速度测试（官方 /test 协议） -->
+            <Border Grid.Column="1" Background="{ThemeResource AppSurfaceBrush}"
                     BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
-                    CornerRadius="{StaticResource CardRadius}" Padding="16">
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <FontIcon Glyph="&#xE8F1;" Foreground="{ThemeResource AppAccentBrush}" />
-                    <TextBox x:Name="ManualInput" PlaceholderText="手机地址，如 192.168.1.8:2333"
-                             Width="280" KeyDown="ManualInput_KeyDown" />
-                    <Button Content="连接" Style="{StaticResource CoralButtonStyle}" Click="ManualConnect_Click" />
-                </StackPanel>
-            </Border>
-            <!-- 传输速度测试（官方 /test 协议） -->
-            <Border Background="{ThemeResource AppSurfaceBrush}"
-                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
-                    CornerRadius="{StaticResource CardRadius}" Padding="16">
-                <Grid ColumnSpacing="12">
+                    CornerRadius="{StaticResource CardRadius}" Padding="14">
+                <Grid ColumnSpacing="10" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE9D2;" Foreground="{ThemeResource AppAccentBrush}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="SpeedText" Grid.Column="1" Text="测速需要先连接设备（延迟 / 下载 / 上传）"
-                               VerticalAlignment="Center" FontSize="13"
+                    <TextBlock x:Name="SpeedText" Grid.Column="1" Text="测速需先连接设备"
+                               VerticalAlignment="Center" FontSize="13" MaxLines="2" TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <ProgressRing x:Name="SpeedRing" Width="22" Height="22" IsActive="False" />
@@ -77,42 +93,94 @@
                     </StackPanel>
                 </Grid>
             </Border>
-        </StackPanel>
+        </Grid>
 
-        <!-- 设备列表 -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-            <GridView x:Name="DeviceGrid" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="DeviceGrid_ItemClick">
-                <GridView.ItemTemplate>
-                    <DataTemplate x:DataType="local:DeviceCandidate"
-                                  xmlns:local="using:FSendDesktop.Models">
-                        <Border Width="270" Padding="16" CornerRadius="{StaticResource CardRadius}"
-                                Background="{ThemeResource AppSurfaceBrush}"
-                                BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
-                            <StackPanel Spacing="6">
-                                <Grid>
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Border Width="40" Height="40" CornerRadius="10"
-                                                Background="{ThemeResource AppAccentSoftBrush}">
-                                            <FontIcon Glyph="&#xE8EA;" FontSize="18"
+        <!-- 设备列表：收藏置顶 + 全部设备 -->
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+                <StackPanel x:Name="FavoriteHost" Spacing="6" Visibility="Collapsed">
+                    <TextBlock Text="收藏" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="4,0,0,0" />
+                    <GridView x:Name="FavoriteGrid" SelectionMode="Single" IsItemClickEnabled="True"
+                              ItemClick="DeviceGrid_ItemClick" RightTapped="DeviceGrid_RightTapped">
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:DeviceCardVM"
+                                          xmlns:vm="using:FSendDesktop.ViewModels">
+                                <Border Width="270" Padding="16" CornerRadius="{StaticResource CardRadius}"
+                                        Background="{ThemeResource AppSurfaceBrush}"
+                                        BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
+                                    <StackPanel Spacing="6">
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <Border Width="40" Height="40" CornerRadius="10"
+                                                        Background="{ThemeResource AppAccentSoftBrush}">
+                                                    <FontIcon Glyph="&#xE8EA;" FontSize="18"
+                                                              Foreground="{ThemeResource AppAccentBrush}" />
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind Device.Name}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                               FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <Ellipse Width="7" Height="7" Fill="{x:Bind OnlineBrush}" />
+                                                        <TextBlock Text="{x:Bind Device.Name}" FontSize="11"
+                                                                   Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <FontIcon Glyph="&#xE735;" FontSize="13" VerticalAlignment="Top"
                                                       Foreground="{ThemeResource AppAccentBrush}" />
-                                        </Border>
-                                        <TextBlock Text="{x:Bind Name}" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center" FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource AppInkBrush}" />
+                                        </Grid>
+                                        <TextBlock Text="{x:Bind Device.Name}" Foreground="{ThemeResource AppAccentBrush}"
+                                                   FontSize="12" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{x:Bind Device.Name}" Foreground="{ThemeResource AppInkTertiaryBrush}"
+                                                   FontSize="12" />
                                     </StackPanel>
-                                </Grid>
-                                <TextBlock Text="{x:Bind ConnectUrl}" Foreground="{ThemeResource AppAccentBrush}"
-                                           FontSize="12" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{x:Bind DisplaySource}" Foreground="{ThemeResource AppInkTertiaryBrush}"
-                                           FontSize="12" />
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </GridView.ItemTemplate>
-            </GridView>
+                                </Border>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+                </StackPanel>
+
+                <GridView x:Name="DeviceGrid" SelectionMode="Single" IsItemClickEnabled="True"
+                          ItemClick="DeviceGrid_ItemClick" RightTapped="DeviceGrid_RightTapped">
+                    <GridView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DeviceCardVM"
+                                      xmlns:vm="using:FSendDesktop.ViewModels">
+                            <Border Width="270" Padding="16" CornerRadius="{StaticResource CardRadius}"
+                                    Background="{ThemeResource AppSurfaceBrush}"
+                                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
+                                <StackPanel Spacing="6">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Border Width="40" Height="40" CornerRadius="10"
+                                                    Background="{ThemeResource AppAccentSoftBrush}">
+                                                <FontIcon Glyph="&#xE8EA;" FontSize="18"
+                                                          Foreground="{ThemeResource AppAccentBrush}" />
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Device.Name}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                           FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <Ellipse Width="7" Height="7" Fill="{x:Bind OnlineBrush}" />
+                                                    <TextBlock Text="{x:Bind Device.Name}" FontSize="11"
+                                                               Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind Device.Name}" Foreground="{ThemeResource AppAccentBrush}"
+                                               FontSize="12" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind Device.Name}" Foreground="{ThemeResource AppInkTertiaryBrush}"
+                                               FontSize="12" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </GridView.ItemTemplate>
+                </GridView>
+            </StackPanel>
         </ScrollViewer>
 
-        <ProgressRing x:Name="ScanRing" Grid.Row="2" Width="42" Height="42"
+        <ProgressRing x:Name="ScanRing" Grid.Row="3" Width="42" Height="42"
                       HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" />
     </Grid>
 </Page>

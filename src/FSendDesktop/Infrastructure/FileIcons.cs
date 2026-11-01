@@ -38,4 +38,13 @@ public static class FileIcons
         var ext = System.IO.Path.GetExtension(name ?? "").ToLowerInvariant();
         return ext is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp" or ".heic";
     }
+
+    /// <summary>可进媒体查看器的类型（图片/视频/音频）。</summary>
+    public static bool IsMedia(string name)
+    {
+        var ext = System.IO.Path.GetExtension(name ?? "").ToLowerInvariant();
+        return IsImage(name)
+            || ext is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v"
+            || ext is ".mp3" or ".flac" or ".wav" or ".aac" or ".ogg" or ".m4a";
+    }
 }

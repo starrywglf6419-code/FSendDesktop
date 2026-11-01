@@ -106,7 +106,7 @@
                 </StackPanel>
 
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" QueryIcon="Find"
-                                PlaceholderText="搜索文件（回车进搜索页）" Width="220"
+                                PlaceholderText="搜索文件" Width="220"
                                 QuerySubmitted="SearchBox_QuerySubmitted" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
                     <Button ToolTipService.ToolTip="排序" AllowFocusOnInteraction="True">
@@ -136,9 +136,9 @@
             </Grid>
 
             <!-- 操作栏（窗口过窄时可横向滚动） -->
-            <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+            <ScrollViewer Grid.Row="1" x:Name="ActionBarScroll" SizeChanged="ActionBar_SizeChanged" ViewChanged="ActionBar_ViewChanged" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Hidden">
-                <StackPanel Orientation="Horizontal" Spacing="6">
+                <StackPanel x:Name="ActionBarPanel" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="UploadButton" Click="Upload_Click" Style="{StaticResource CoralButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE898;" FontSize="14" />
@@ -191,21 +191,21 @@
                           SelectionChanged="Grid_SelectionChanged" Padding="0,4,0,0">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileItemVM">
-                            <Border Width="116" Height="138" Padding="10" CornerRadius="{StaticResource TileRadius}"
+                            <Border Width="158" Height="188" Padding="12" CornerRadius="{StaticResource TileRadius}"
                                     Background="{ThemeResource AppSurfaceBrush}"
                                     BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                                 <StackPanel Spacing="6">
-                                    <Grid Height="62">
-                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="36"
+                                    <Grid Height="86">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="44"
                                                   Foreground="{ThemeResource AppAccentBrush}" />
                                         <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
-                                               Stretch="Uniform" MaxHeight="62" MaxWidth="88"
+                                               Stretch="Uniform" MaxHeight="86" MaxWidth="118"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Grid>
                                     <TextBlock Text="{x:Bind Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap" FontSize="12" Height="30"
+                                               TextWrapping="Wrap" FontSize="13" Height="34"
                                                Foreground="{ThemeResource AppInkBrush}" />
-                                    <TextBlock Text="{x:Bind SizeText}" FontSize="11"
+                                    <TextBlock Text="{x:Bind SizeText}" FontSize="12"
                                                Foreground="{ThemeResource AppInkTertiaryBrush}" />
                                 </StackPanel>
                             </Border>
@@ -213,7 +213,7 @@
                     </GridView.ItemTemplate>
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="124" ItemHeight="146" />
+                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="196" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                 </GridView>
@@ -234,11 +234,11 @@
                                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" MaxLines="1"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                            Foreground="{ThemeResource AppInkBrush}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind SizeText}" FontSize="12" Opacity="0.7"
-                                           VerticalAlignment="Center" Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind DateText}" FontSize="12" Opacity="0.7"
+                                <TextBlock Grid.Column="2" Text="{x:Bind SizeText}" FontSize="12"
+                                           VerticalAlignment="Center" Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind DateText}" FontSize="12"
                                            Margin="16,0,0,0" VerticalAlignment="Center"
-                                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                                           Foreground="{ThemeResource AppInkSecondaryBrush}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>

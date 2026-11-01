@@ -13,21 +13,21 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Padding="16,10" Background="{ThemeResource AppLayerBrush}">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <FontIcon Glyph="&#xE7F4;" FontSize="14" Foreground="{ThemeResource AppAccentBrush}" />
-                <TextBlock x:Name="TitleText" Text="屏幕投影" VerticalAlignment="Center"
-                           Foreground="{ThemeResource AppInkBrush}" />
-                <TextBlock x:Name="UrlText" Text="" VerticalAlignment="Center" FontSize="12"
-                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
-            </StackPanel>
-            <Button Content="重新加载" Click="Reload_Click" HorizontalAlignment="Right" Padding="12,4" />
-        </Grid>
+        <TitleBar x:Name="AppTitleBar" Title="屏幕投影" Subtitle="">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon256.png" />
+            </TitleBar.IconSource>
+            <TitleBar.Content>
+                <Button Click="Reload_Click" Padding="12,4" VerticalAlignment="Center">重新加载</Button>
+            </TitleBar.Content>
+        </TitleBar>
 
         <Grid Grid.Row="1">
             <WebView2 x:Name="Web" />
-            <InfoBar x:Name="Tip" Title="看不到画面？" Message="先在手机 App 设置里打开「屏幕投影」开关，再点重新加载。"
-                     IsOpen="True" Severity="Informational" VerticalAlignment="Top" Margin="12" />
+            <InfoBar x:Name="Tip" Title="看不到画面？"
+                     Message="先在手机 App 设置里打开「屏幕投影」开关，画面就绪后本提示会自动收起。"
+                     IsOpen="True" Severity="Informational" VerticalAlignment="Top" Margin="12"
+                     IsClosable="False" />
         </Grid>
     </Grid>
 </Window>

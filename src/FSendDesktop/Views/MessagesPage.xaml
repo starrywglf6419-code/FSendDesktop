@@ -38,11 +38,22 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="InputBox" PlaceholderText="输入消息，Enter 发送 · 可粘贴图片/文件一起发"
                      KeyDown="InputBox_KeyDown" MaxLength="4000" TextWrapping="Wrap"
-                     AcceptsReturn="False" Height="Auto" MinHeight="40" />
-            <Button Grid.Column="1" x:Name="SendButton" Style="{StaticResource CoralButtonStyle}"
+                     AcceptsReturn="False" MinHeight="76" MaxHeight="180"
+                     VerticalContentAlignment="Top" />
+            <Button Grid.Column="1" x:Name="ExpandButton" Click="Expand_Click" VerticalAlignment="Stretch"
+                    ToolTipService.ToolTip="全屏输入">
+                <FontIcon Glyph="&#xE98A;" FontSize="14" />
+            </Button>
+            <Button Grid.Column="2" x:Name="ClearInputButton" Click="ClearInput_Click" VerticalAlignment="Stretch"
+                    ToolTipService.ToolTip="清空输入">
+                <FontIcon Glyph="&#xE711;" FontSize="14" />
+            </Button>
+            <Button Grid.Column="3" x:Name="SendButton" Style="{StaticResource CoralButtonStyle}"
                     Click="Send_Click" VerticalAlignment="Stretch">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon Glyph="&#xE724;" FontSize="14" />

@@ -13,9 +13,13 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TextBlock Text="传输" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+        <Grid>
+            <TextBlock Text="传输" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+            <Button Content="打开下载文件夹" Click="OpenFolder_Click" HorizontalAlignment="Right" />
+        </Grid>
 
-        <ListView Grid.Row="1" x:Name="TaskList" SelectionMode="None">
+        <ListView Grid.Row="1" x:Name="TaskList" SelectionMode="Single" IsItemClickEnabled="True"
+                  ItemClick="TaskList_ItemClick">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:TransferTask"
                               xmlns:local="using:FSendDesktop.Services">
@@ -28,11 +32,13 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE896;" FontSize="18"
+                            <FontIcon Glyph="&#xE8E5;" FontSize="18"
                                       Foreground="{ThemeResource AppAccentBrush}" />
                             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Title}" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                           FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                                           FontWeight="SemiBold"
+                                           Opacity="{x:Bind TitleOpacity, Mode=OneWay}"
+                                           Foreground="{ThemeResource AppInkBrush}" />
                                 <ProgressBar Maximum="100" Value="{x:Bind PercentText, Mode=OneWay}"
                                              IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}" />
                                 <TextBlock FontSize="11" Foreground="{ThemeResource AppInkTertiaryBrush}">

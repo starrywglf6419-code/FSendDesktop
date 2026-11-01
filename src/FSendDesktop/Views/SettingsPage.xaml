@@ -48,6 +48,19 @@
                 </StackPanel>
             </Border>
 
+            <!-- 设备 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="设备" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <ToggleSwitch x:Name="AutoConnectSwitch" OnContent="自动连接收藏设备"
+                                  OffContent="自动连接收藏设备" Toggled="AutoConnect_Toggled" />
+                    <TextBlock Text="启动软件时自动连接第一个在线的收藏设备（右键连接页卡片可收藏设备）"
+                               FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- 历史 -->
             <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
                     BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"

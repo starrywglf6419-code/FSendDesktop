@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 
 namespace FSendDesktop.Services;
 
@@ -17,6 +18,9 @@ public class TransferTask
     public TransferState State { get; set; } = TransferState.Running;
     public string Error { get; set; } = "";
     public DateTimeOffset Started { get; } = DateTimeOffset.Now;
+    /// <summary>完成后本地文件路径（点击打开用）。</summary>
+    public string? TargetPath { get; set; }
+    public bool FileMissing => State == TransferState.Done && (TargetPath is null || !File.Exists(TargetPath));
     public string StateText => State switch
     {
         TransferState.Running => $"{DoneBytes / 1024.0 / 1024:0.##}/{Math.Max(0.01, TotalBytes / 1024.0 / 1024):0.##} MB · {SpeedMBps:0.#} MB/s",
@@ -27,10 +31,11 @@ public class TransferTask
 
     public double PercentText => TotalBytes > 0 ? Math.Min(100, DoneBytes * 100.0 / TotalBytes) : 0;
     public bool IsIndeterminate => TotalBytes <= 0 && State == TransferState.Running;
+    public double TitleOpacity => FileMissing ? 0.45 : 1.0;
     public string StateShort => State switch
     {
         TransferState.Running => "进行中",
-        TransferState.Done => "完成",
+        TransferState.Done => FileMissing ? "文件已删除" : "完成",
         TransferState.Cancelled => "已取消",
         _ => "失败"
     };

@@ -17,18 +17,37 @@ public sealed partial class MainWindow : Window
     public List<Models.FileEntry> ClipFiles { get; set; } = new();
     public bool ClipIsMove { get; set; }
 
+    /// <summary>托盘退出时置 true，允许真正关闭。</summary>
+    public bool AllowRealClose { get; set; }
+
+    private bool _trayHooked;
+
+    /// <summary>关闭窗口 → 隐藏到托盘常驻（托盘“退出”才真关闭）。</summary>
+    private void HookTrayClose()
+    {
+        if (_trayHooked) return;
+        _trayHooked = true;
+        AppWindow.Closing += (s, e) =>
+        {
+            if (AllowRealClose) return;
+            e.Cancel = true;
+            App.UiQueue?.TryEnqueue(() => AppWindow.Hide());
+        };
+    }
+
     public MainWindow(DeviceSession? session = null)
     {
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop() { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
         ExtendsContentIntoTitleBar = true;
         AppWindow.SetIcon("Assets/AppIcon.ico");
-        var size = new Windows.Graphics.SizeInt32(1180, 780);
+        var size = new Windows.Graphics.SizeInt32(1360, 880);
         AppWindow.Resize(size);
         ApplyTheme(AppSettings.ThemeMode);
         Nav.SelectionChanged += Nav_SelectionChanged;
         SetSession(session);
         RootFrame.Navigate(typeof(Views.ConnectPage));
+        HookTrayClose();
     }
 
     /// <summary>绑定/更换会话，更新底部设备状态卡。</summary>
@@ -45,23 +64,24 @@ public sealed partial class MainWindow : Window
             s.ConnectedChanged += OnSessionConnected;
             s.MessageReceived += OnAnyEvent;
             DeviceText.Text = s.Info?.DeviceName ?? s.Device.Name;
-            DeviceDot.Fill = AppSuccessBrush();
+            DeviceDot.Foreground = AppSuccessBrush();
             DeviceState.Text = "已连接";
             ShowTopBanner($"{s.Info?.DeviceName ?? "设备"} 已连接", InfoBarSeverity.Success, autoHide: true);
         }
         else
         {
             DeviceText.Text = "未连接设备";
-            DeviceDot.Fill = AppInkTertiary();
+            DeviceDot.Foreground = AppInkTertiary();
             DeviceState.Text = "未连接";
         }
+        App.RefreshTrayMenu();
     }
 
     private void OnSessionConnected(bool ok)
     {
         App.UiQueue?.TryEnqueue(() =>
         {
-            DeviceDot.Fill = ok ? AppSuccessBrush() : AppDangerBrush();
+            DeviceDot.Foreground = ok ? AppSuccessBrush() : AppDangerBrush();
             DeviceState.Text = ok ? "已连接" : "重连中…";
             if (!ok) ShowTopBanner($"与 {Session?.Info?.DeviceName ?? "设备"} 的连接断开，正在重连…", InfoBarSeverity.Warning);
         });

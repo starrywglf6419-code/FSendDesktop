@@ -73,7 +73,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Ellipse x:Name="DeviceDot" Width="10" Height="10" VerticalAlignment="Center" />
+                            <FontIcon x:Name="DeviceDot" Glyph="&#xE768;" FontSize="14" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                                 <TextBlock x:Name="DeviceText" Text="未连接设备" MaxLines="1"
                                            TextTrimming="CharacterEllipsis" FontSize="13"

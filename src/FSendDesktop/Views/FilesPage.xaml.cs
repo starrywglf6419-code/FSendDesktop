@@ -109,6 +109,52 @@ public sealed partial class FilesPage : Page
         }
     }
 
+    // ---------- 工具栏自适应：宽度不足时从右到左收起按钮文字，保留图标 ----------
+
+    private void ActionBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateToolbarCompression();
+    private void ActionBar_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => UpdateToolbarCompression();
+
+    private void UpdateToolbarCompression()
+    {
+        var viewport = ActionBarScroll.ViewportWidth;
+        if (viewport <= 0) return;
+
+        var buttons = ActionBarPanel.Children.OfType<Button>().ToList();
+        // 每个按钮的文字 TextBlock（有文字的才参与压缩），按从右到左顺序
+        var textBlocks = buttons.Select(b => FindTextChild(b)).Where(t => t is not null).Cast<TextBlock>().ToList();
+
+        void SetAll(bool visible) { foreach (var t in textBlocks) t.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; }
+
+        SetAll(true);
+        ActionBarPanel.UpdateLayout();
+        var overflow = ActionBarPanel.ActualWidth > viewport + 1;
+        if (!overflow) return;
+
+        foreach (var t in textBlocks.AsEnumerable().Reverse())
+        {
+            t.Visibility = Visibility.Collapsed;
+            ActionBarPanel.UpdateLayout();
+            if (ActionBarPanel.ActualWidth <= viewport + 1) return;
+        }
+    }
+
+    private static TextBlock? FindTextChild(FrameworkElement parent)
+    {
+        if (parent is TextBlock tb) return tb;
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement fe)
+            {
+                if (fe is TextBlock hit) return hit;
+                var deep = FindTextChild(fe);
+                if (deep is not null) return deep;
+            }
+        }
+        return null;
+    }
+
     // ---------- 导航与加载 ----------
 
     private async void LocationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -369,7 +415,7 @@ public sealed partial class FilesPage : Page
         return (fe?.DataContext as FileItemVM)?.Entry;
     }
 
-    /// <summary>双击：文件夹进入，文件直接下载（对齐资源管理器逻辑）。</summary>
+    /// <summary>双击：文件夹进入；媒体（图片/视频/音频）进查看器；其他文件直接下载。</summary>
     private async void Grid_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         var entry = EntryFrom(e.OriginalSource);
@@ -381,6 +427,13 @@ public sealed partial class FilesPage : Page
             CategoryList.SelectedIndex = -1;
             LocationList.SelectedIndex = -1;
             await NavigateAsync(entry.AbsolutePath);
+            return;
+        }
+        if (FileIcons.IsMedia(entry.Name) && Session is not null)
+        {
+            var mediaList = Items.Where(v => FileIcons.IsMedia(v.Entry.Name) && !v.Entry.IsFolder)
+                                 .Select(v => v.Entry).ToList();
+            await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
             return;
         }
         await DownloadEntriesAsync(new List<FileEntry> { entry });
@@ -519,13 +572,14 @@ public sealed partial class FilesPage : Page
         {
             var single = entries.Count == 1 && !entries[0].IsFolder
                 ? entries[0] : null;
+            var targetPath = "";
             if (single is not null)
             {
-                var target = UniquePath(folder, single.Name);
+                targetPath = UniquePath(folder, single.Name);
                 label.Text = $"{single.Name} · 0%";
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 using var stream = await Session.Client.DownloadFileStreamAsync(single.AbsolutePath, cts.Token);
-                await using var fs = File.Create(target);
+                await using var fs = File.Create(targetPath);
                 long done = 0;
                 var buffer = new byte[256 * 1024];
                 int read;
@@ -545,9 +599,9 @@ public sealed partial class FilesPage : Page
                 label.Text = $"打包 {entries.Count} 项…";
                 var id = await Session.Client.CreateZipDownloadAsync(entries.Select(e => e.AbsolutePath), cts.Token);
                 var zipName = $"文件闪传_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
-                var target = UniquePath(folder, zipName);
+                targetPath = UniquePath(folder, zipName);
                 using var stream = await Session.Client.DownloadZipStreamAsync(id, cts.Token);
-                await using var fs = File.Create(target);
+                await using var fs = File.Create(targetPath);
                 var buffer = new byte[256 * 1024];
                 int read; long total = 0;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -561,6 +615,7 @@ public sealed partial class FilesPage : Page
                 }
             }
             HideDialog(dialog);
+            task.TargetPath = targetPath;
             TransferManager.Update(task, 0, 0, TransferState.Done);
             await InfoAsync("下载完成", $"已保存到 {folder}");
         }

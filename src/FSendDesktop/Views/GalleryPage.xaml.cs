@@ -2,21 +2,26 @@ using System.Collections.ObjectModel;
 using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
+using FSendDesktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 
 namespace FSendDesktop.Views;
 
-/// <summary>图库页：相册聚合首屏 → 相册内容网格 → 点开媒体查看器。</summary>
+/// <summary>图库页：官方时间线视图 —— 全部/图片/影片 × 年/月/日分组，右侧时间轴拖动跳转。</summary>
 public sealed partial class GalleryPage : Page
 {
-    public ObservableCollection<AlbumEntry> Albums { get; } = new();
-    public ObservableCollection<FileEntry> Photos { get; } = new();
+    public ObservableCollection<FileEntry> AllMedia { get; } = new();
+    public CollectionViewSource GroupedPhotos { get; } = new() { IsSourceGrouped = true };
 
-    private AlbumEntry? _currentAlbum;
-    private readonly SemaphoreSlim _thumbGate = new(4);
+    private string _filter = "all";      // all | photo | video
+    private string _granularity = "month";
+    private List<FileEntry> _flat = new();
+    private readonly SemaphoreSlim _thumbGate = new(8);
+    private bool _suppressTimeline;
 
     private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
     private DeviceSession? Session => Owner?.Session;
@@ -24,28 +29,25 @@ public sealed partial class GalleryPage : Page
     public GalleryPage()
     {
         InitializeComponent();
-        AlbumStrip.ItemsSource = Albums;
-        PhotoGrid.ItemsSource = Photos;
-        Loaded += async (_, _) => await LoadAlbumsAsync();
+        Loaded += async (_, _) =>
+        {
+            if (_flat.Count == 0) await LoadAllAsync();
+        };
     }
 
-    private async Task LoadAlbumsAsync()
+    private static bool IsVideoName(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
+
+    private async Task LoadAllAsync()
     {
         if (Session is null) return;
         try
         {
-            var r = await Session.Client.ListAlbumsAsync();
-            Albums.Clear();
-            foreach (var a in (r?.Children ?? new()).Where(a => !a.IsFolder))
-                Albums.Add(a);
-            ShowAlbumStrip(Albums.Count > 0);
-            if (Photos.Count == 0 && Albums.Count > 0) await OpenAlbumAsync(Albums[0]);
-            // 模板实例化后按需加载相册封面
-            _ = DispatcherQueue.TryEnqueue(async () =>
-            {
-                await Task.Delay(150);
-                LoadVisibleAlbumCovers();
-            });
+            var r = await Session.Client.ListAllPhotosAsync();
+            _flat = (r?.Children ?? new()).Where(c => !c.IsFolder)
+                .OrderByDescending(c => c.UpdateTimestamp)
+                .ToList();
+            Regroup();
         }
         catch (Exception ex)
         {
@@ -53,73 +55,75 @@ public sealed partial class GalleryPage : Page
         }
     }
 
-    private void LoadVisibleAlbumCovers()
+    /// <summary>按过滤与粒度重新分组（从新到旧）。</summary>
+    private void Regroup()
     {
-        if (Session is null) return;
-        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(AlbumStrip);
-        for (int i = 0; i < count; i++)
+        var filtered = _flat.Where(c => _filter switch
         {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(AlbumStrip, i);
-            var btn = FindDescendant<Button>(child);
-            if (btn?.DataContext is AlbumEntry album) LoadAlbumCover(btn, album);
-        }
+            "photo" => !IsVideoName(c.Name) && FileIcons.IsImage(c.Name),
+            "video" => IsVideoName(c.Name),
+            _ => true
+        }).ToList();
+
+        var groups = filtered
+            .GroupBy(c =>
+            {
+                var d = DateTimeOffset.FromUnixTimeMilliseconds(c.UpdateTimestamp).LocalDateTime;
+                return _granularity switch
+                {
+                    "year" => $"{d:yyyy年}",
+                    "day" => $"{d:yyyy年M月d日}",
+                    _ => $"{d:yyyy年M月}"
+                };
+            })
+            .OrderByDescending(g => g.First().UpdateTimestamp)
+            .Select(g => new PhotoGroupVM { Label = g.Key, Items = g.ToList() })
+            .ToList();
+
+        GroupedPhotos.Source = groups;
+        _suppressTimeline = true;
+        TimelineSlider.Value = 0;
+        _suppressTimeline = false;
     }
 
-    private void ShowAlbumStrip(bool show)
+    private void Filter_Click(object sender, RoutedEventArgs e)
     {
-        AlbumStripHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        BackButton.Visibility = _currentAlbum is null ? Visibility.Collapsed : Visibility.Visible;
+        if (sender is not ToggleButton tb) return;
+        _filter = (string)tb.Tag;
+        FAll.IsChecked = _filter == "all";
+        FPhoto.IsChecked = _filter == "photo";
+        FVideo.IsChecked = _filter == "video";
+        Regroup();
     }
 
-    private async void AlbumStrip_Click(object sender, RoutedEventArgs e)
+    private void Granularity_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.DataContext is not AlbumEntry album) return;
-        await OpenAlbumAsync(album);
+        if (sender is not ToggleButton tb) return;
+        _granularity = (string)tb.Tag;
+        GYear.IsChecked = _granularity == "year";
+        GMonth.IsChecked = _granularity == "month";
+        GDay.IsChecked = _granularity == "day";
+        Regroup();
     }
 
-    private async Task OpenAlbumAsync(AlbumEntry album)
+    /// <summary>时间轴拖动 → 滚动浏览位置。</summary>
+    private void Timeline_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (Session is null) return;
-        _currentAlbum = album;
-        TitleText.Text = album.DisplayName;
-        ShowAlbumStrip(true);
-        BackButton.Visibility = Visibility.Visible;
-        Photos.Clear();
-        try
-        {
-            var r = await Session.Client.ListAlbumPhotosAsync(album.Path);
-            foreach (var c in (r?.Children ?? new()).Where(c => !c.IsFolder))
-                Photos.Add(c);
-        }
-        catch (Exception ex)
-        {
-            Log.Write("Gallery.Open", ex.Message);
-        }
-    }
-
-    private void AlbumStrip_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        if (args.Item is not AlbumEntry album) return;
-        var btn = FindDescendant<Button>(args.ItemContainer);
-        if (btn is not null) LoadAlbumCover(btn, album);
-    }
-
-    private async void Back_Click(object sender, RoutedEventArgs e)
-    {
-        _currentAlbum = null;
-        TitleText.Text = "图库";
-        Photos.Clear();
-        BackButton.Visibility = Visibility.Collapsed;
-        await LoadAlbumsAsync();
+        if (_suppressTimeline) return;
+        var sv = FindDescendant<ScrollViewer>(PhotoGrid);
+        if (sv is null || sv.ScrollableHeight <= 0) return;
+        var ratio = 1.0 - e.NewValue / 100.0;    // 滑块顶端 = 最新
+        sv.ChangeView(null, sv.ScrollableHeight * ratio, null, true);
     }
 
     private async void PhotoGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not FileEntry entry || Session is null) return;
-        await MediaViewerWindow.LaunchAsync(Session, Photos.ToList(), entry);
+        var mediaList = _flat.Where(c => FileIcons.IsMedia(c.Name)).ToList();
+        await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
     }
 
-    // ---------- 缩略图（ContainerContentChanging 标准模式） ----------
+    // ---------- 缩略图（ContainerContentChanging，视频走图标） ----------
 
     private void PhotoGrid_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
@@ -130,30 +134,16 @@ public sealed partial class GalleryPage : Page
         var badge = FindDescendant<FontIcon>(root);
         if (img is null) return;
 
-        bool isVideo = Path.GetExtension(entry.Name).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
+        bool isVideo = IsVideoName(entry.Name);
         if (badge is not null) badge.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
 
-        if (isVideo || (!FileIcons.IsImage(entry.Name) && !isVideo))
+        if (isVideo || !FileIcons.IsImage(entry.Name))
         {
-            // 视频/其他文件：官方行为=显示图标，不下载原图
             img.Tag = null;
             img.Source = null;
             return;
         }
         LoadThumbInto(img, entry);
-    }
-
-    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
-    {
-        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
-            if (child is T hit) return hit;
-            var deep = FindDescendant<T>(child);
-            if (deep is not null) return deep;
-        }
-        return null;
     }
 
     private async void LoadThumbInto(Image img, FileEntry entry)
@@ -176,31 +166,16 @@ public sealed partial class GalleryPage : Page
         finally { _thumbGate.Release(); }
     }
 
-    private void Thumb_Unloaded(object sender, RoutedEventArgs e)
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {
-        if (sender is Image img) { img.Tag = null; img.Source = null; }
-    }
-
-    /// <summary>相册封面：取相册里第一张图片（跳过视频，官方行为）。</summary>
-    private async void LoadAlbumCover(Button btn, AlbumEntry album)
-    {
-        if (Session is null) return;
-        var img = FindDescendant<Image>(btn);
-        if (img is null || img.Tag as string == album.Path) return;
-        try
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
         {
-            var r = await Session.Client.ListAlbumPhotosAsync(album.Path);
-            var first = (r?.Children ?? new()).Where(c => !c.IsFolder && FileIcons.IsImage(c.Name)).FirstOrDefault();
-            if (first is null || img.Tag as string == album.Path) return;
-            await _thumbGate.WaitAsync();
-            var stream = await ThumbLoader.Instance.GetAsync(Session.Client.BaseUrl, first.AbsolutePath, first.UpdateTimestamp, CancellationToken.None);
-            if (stream is null) return;
-            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-            await bmp.SetSourceAsync(stream);
-            img.Tag = album.Path;
-            img.Source = bmp;
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            var deep = FindDescendant<T>(child);
+            if (deep is not null) return deep;
         }
-        catch { }
-        finally { _thumbGate.Release(); }
+        return null;
     }
 }

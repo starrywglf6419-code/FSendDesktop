@@ -20,8 +20,12 @@ public sealed partial class SettingsPage : Page
                 _ => 0
             };
             DownloadPathText.Text = AppSettings.DownloadFolder;
+            AutoConnectSwitch.IsOn = AppSettings.AutoConnectFavorite;
         };
     }
+
+    private void AutoConnect_Toggled(object sender, RoutedEventArgs e)
+        => AppSettings.AutoConnectFavorite = AutoConnectSwitch.IsOn;
 
     private void ThemeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

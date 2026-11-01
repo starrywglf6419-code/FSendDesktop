@@ -26,17 +26,24 @@
         </Grid>
 
         <GridView Grid.Row="1" x:Name="AlbumGrid" SelectionMode="Extended"
-                  SelectionChanged="AlbumGrid_SelectionChanged" DoubleTapped="AlbumGrid_DoubleTapped"
-                  RightTapped="AlbumGrid_RightTapped">
+                  SelectionChanged="AlbumGrid_SelectionChanged"
+                  IsItemClickEnabled="True" ItemClick="AlbumGrid_ItemClick"
+                  RightTapped="AlbumGrid_RightTapped"
+                  ContainerContentChanging="AlbumGrid_ContainerContentChanging">
             <GridView.ItemTemplate>
                 <DataTemplate x:DataType="local:AlbumEntry"
                               xmlns:local="using:FSendDesktop.Models">
-                    <Border Width="150" Height="170" Padding="12" CornerRadius="{StaticResource TileRadius}"
+                    <Border Width="170" Height="190" Padding="12" CornerRadius="{StaticResource TileRadius}"
                             Background="{ThemeResource AppSurfaceBrush}"
                             BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                         <StackPanel Spacing="6">
-                            <Border Height="72" CornerRadius="8" Background="{ThemeResource AppAccentSoftBrush}">
-                                <FontIcon Glyph="&#xE93C;" FontSize="30" Foreground="{ThemeResource AppAccentBrush}" />
+                            <Border Height="96" CornerRadius="8" Background="{ThemeResource AppAccentSoftBrush}">
+                                <Grid>
+                                    <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                                    <FontIcon x:Name="AlbumBadge" Glyph="&#xE93C;" FontSize="30"
+                                              Foreground="{ThemeResource AppAccentBrush}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
                             </Border>
                             <TextBlock Text="{x:Bind DisplayName}" MaxLines="1" TextTrimming="CharacterEllipsis"
                                        FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
@@ -50,7 +57,7 @@
             </GridView.ItemTemplate>
             <GridView.ItemsPanel>
                 <ItemsPanelTemplate>
-                    <ItemsWrapGrid Orientation="Horizontal" ItemWidth="158" ItemHeight="178" />
+                    <ItemsWrapGrid Orientation="Horizontal" ItemWidth="178" ItemHeight="198" />
                 </ItemsPanelTemplate>
             </GridView.ItemsPanel>
         </GridView>

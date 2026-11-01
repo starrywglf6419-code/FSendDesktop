@@ -21,6 +21,13 @@ public class CrumbVM
     public string? Path { get; set; }
 }
 
+/// <summary>图库时间线分组（年/月/日）。</summary>
+public class PhotoGroupVM
+{
+    public string Label { get; set; } = "";
+    public List<FSendDesktop.Models.FileEntry> Items { get; set; } = new();
+}
+
 /// <summary>文件条目视图模型。</summary>
 public class FileItemVM
 {

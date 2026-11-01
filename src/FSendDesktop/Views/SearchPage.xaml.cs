@@ -37,6 +37,15 @@ public sealed partial class SearchPage : Page
         };
     }
 
+    // ---------- 高级筛选折叠 ----------
+
+    private void ToggleAdvanced_Click(object sender, RoutedEventArgs e)
+    {
+        var show = AdvancedPanel.Visibility == Visibility.Collapsed;
+        AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AdvancedToggle.Content = show ? "收起" : "展开";
+    }
+
     // ----- chips 互斥选择 -----
 
     private void SelectOne(params (ToggleButton tb, bool on)[] states)
@@ -168,10 +177,16 @@ public sealed partial class SearchPage : Page
 
     private async void Result_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (EntryFrom(e.OriginalSource) is { } entry && !entry.IsFolder)
+        if (EntryFrom(e.OriginalSource) is not { } entry) return;
+        if (entry.IsFolder) return;
+        if (FileIcons.IsMedia(entry.Name) && Session is not null)
         {
-            await TransferHelper.DownloadOneAsync(Session, entry, XamlRoot);
+            var mediaList = Items.Where(v => FileIcons.IsMedia(v.Entry.Name) && !v.Entry.IsFolder)
+                                 .Select(v => v.Entry).ToList();
+            await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
+            return;
         }
+        await TransferHelper.DownloadOneAsync(Session, entry, XamlRoot);
     }
 
     private FileEntry? EntryFrom(object? originalSource)

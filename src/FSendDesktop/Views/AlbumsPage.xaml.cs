@@ -99,20 +99,72 @@ public sealed partial class AlbumsPage : Page
     private void AlbumGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         => DeleteButton.IsEnabled = AlbumGrid.SelectedItems.Count > 0;
 
-    /// <summary>双击相册 → 浏览内容（图库视图 + 可下载）。</summary>
-    private async void AlbumGrid_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    /// <summary>单击相册 → 浏览内容（图库视图 + 可预览下载）。</summary>
+    private async void AlbumGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
-        var entry = EntryFrom(e.OriginalSource);
-        if (entry is null || Session is null) return;
+        if (e.ClickedItem is not AlbumEntry entry || Session is null) return;
         _current = entry;
-        var photos = await Session.Client.ListAlbumPhotosAsync(entry.Path);
-        var list = (photos?.Children ?? new()).Where(c => !c.IsFolder).ToList();
-        if (list.Count == 0)
+        try
         {
-            await Info("空相册", "这个相册里没有照片");
-            return;
+            var photos = await Session.Client.ListAlbumPhotosAsync(entry.Path);
+            var list = (photos?.Children ?? new()).Where(c => !c.IsFolder).ToList();
+            if (list.Count == 0)
+            {
+                await Info("空相册", "这个相册里没有照片");
+                return;
+            }
+            await MediaViewerWindow.LaunchAsync(Session, list, list[0]);
         }
-        await MediaViewerWindow.LaunchAsync(Session, list, list[0]);
+        catch (Exception ex)
+        {
+            await Info("打开相册失败", ex.Message);
+        }
+    }
+
+    /// <summary>相册封面缩略图：跳过视频取第一张图片。</summary>
+    private void AlbumGrid_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not AlbumEntry album || Session is null) return;
+        var root = FindDescendant<Grid>(args.ItemContainer);
+        var img = FindDescendant<Image>(args.ItemContainer);
+        if (root is null || img is null) return;
+        var badge = root.Children.OfType<FontIcon>().FirstOrDefault();
+        _ = LoadCoverAsync(img, album);
+    }
+
+    private async Task LoadCoverAsync(Image img, AlbumEntry album)
+    {
+        if (Session is null) return;
+        img.Tag = album.AlbumId;
+        try
+        {
+            var photos = await Session.Client.ListAlbumPhotosAsync(album.Path);
+            var first = (photos?.Children ?? new()).Where(c => !c.IsFolder && FileIcons.IsImage(c.Name)).FirstOrDefault();
+            if (first is null || img.Tag as string != album.AlbumId) return;
+            var stream = await ThumbLoader.Instance.GetAsync(
+                Session.Client.BaseUrl, first.AbsolutePath, first.UpdateTimestamp, CancellationToken.None);
+            if (stream is null || img.Tag as string != album.AlbumId) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            if (img.Tag as string == album.AlbumId) img.Source = bmp;
+            // 图片加载成功后隐藏徽标
+            if (img.Parent is Grid g)
+                foreach (var c in g.Children.OfType<FontIcon>()) c.Visibility = Visibility.Collapsed;
+        }
+        catch { }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            var deep = FindDescendant<T>(child);
+            if (deep is not null) return deep;
+        }
+        return null;
     }
 
     private void AlbumGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)

@@ -17,69 +17,76 @@
 
         <TextBlock Text="搜索" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
 
-        <!-- 高级搜索面板（对齐官方网页） -->
-        <Border Grid.Row="1" Background="{ThemeResource AppSurfaceBrush}"
-                BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1"
-                CornerRadius="{StaticResource CardRadius}" Padding="18">
+        <!-- 高级筛选（默认折叠，点展开收起） -->
+        <Border Grid.Row="1" HorizontalAlignment="Stretch"
+                Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="14">
             <StackPanel Spacing="12">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="KeywordBox" PlaceholderText="关键词，支持 a,b|c 或 a&amp;b&amp;c，无关键词可不输入" />
-                    <Button Grid.Column="1" Click="Reset_Click" Content="重设" />
-                    <Button Grid.Column="2" Style="{StaticResource CoralButtonStyle}" Click="Search_Click" Content="搜寻" />
-                </Grid>
-
-                <StackPanel Spacing="6">
-                    <TextBlock Text="文件类型" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <ToggleButton x:Name="TAny" Content="任何类型" Click="TypeChip_Click" Tag="" />
-                        <ToggleButton x:Name="TPhoto" Content="相片" Click="TypeChip_Click" Tag="photo" />
-                        <ToggleButton x:Name="TVideo" Content="影片" Click="TypeChip_Click" Tag="video" />
-                        <ToggleButton x:Name="TMusic" Content="音乐" Click="TypeChip_Click" Tag="music" />
-                        <ToggleButton x:Name="TDoc" Content="文件" Click="TypeChip_Click" Tag="document" />
-                        <ToggleButton x:Name="TRar" Content="压缩档" Click="TypeChip_Click" Tag="rar" />
-                        <ToggleButton x:Name="TApk" Content="安装档" Click="TypeChip_Click" Tag="apk" />
-                        <ToggleButton x:Name="TApp" Content="应用程式" Click="TypeChip_Click" Tag="app" />
-                    </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{ThemeResource AppAccentBrush}" />
+                    <TextBlock Text="高级筛选" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <Button x:Name="AdvancedToggle" Click="ToggleAdvanced_Click" Padding="10,2" FontSize="12">展开</Button>
                 </StackPanel>
+                <StackPanel x:Name="AdvancedPanel" Spacing="12" Visibility="Collapsed">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="KeywordBox" PlaceholderText="关键词，支持 a,b|c 或 a&amp;b&amp;c，无关键词可不输入" />
+                        <Button Grid.Column="1" Click="Reset_Click" Content="重设" />
+                        <Button Grid.Column="2" Style="{StaticResource CoralButtonStyle}" Click="Search_Click" Content="搜寻" />
+                    </Grid>
 
-                <StackPanel Spacing="6">
-                    <TextBlock Text="修改日期" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <ToggleButton x:Name="DAny" Content="任意日期" Click="DateChip_Click" Tag="" />
-                        <ToggleButton x:Name="DToday" Content="今天" Click="DateChip_Click" Tag="today" />
-                        <ToggleButton x:Name="DYest" Content="昨天" Click="DateChip_Click" Tag="yesterday" />
-                        <ToggleButton x:Name="D7" Content="最近7天" Click="DateChip_Click" Tag="last_7_days" />
-                        <ToggleButton x:Name="D30" Content="最近30天" Click="DateChip_Click" Tag="last_30_days" />
-                        <ToggleButton x:Name="DCustom" Content="自定义范围" Click="DateChip_Click" Tag="custom" />
-                        <DatePicker x:Name="DateStartPick" Visibility="Collapsed" />
-                        <DatePicker x:Name="DateEndPick" Visibility="Collapsed" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="文件类型" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ToggleButton x:Name="TAny" Content="任何类型" Click="TypeChip_Click" Tag="" />
+                            <ToggleButton x:Name="TPhoto" Content="相片" Click="TypeChip_Click" Tag="photo" />
+                            <ToggleButton x:Name="TVideo" Content="影片" Click="TypeChip_Click" Tag="video" />
+                            <ToggleButton x:Name="TMusic" Content="音乐" Click="TypeChip_Click" Tag="music" />
+                            <ToggleButton x:Name="TDoc" Content="文件" Click="TypeChip_Click" Tag="document" />
+                            <ToggleButton x:Name="TRar" Content="压缩档" Click="TypeChip_Click" Tag="rar" />
+                            <ToggleButton x:Name="TApk" Content="安装档" Click="TypeChip_Click" Tag="apk" />
+                            <ToggleButton x:Name="TApp" Content="应用程式" Click="TypeChip_Click" Tag="app" />
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
 
-                <StackPanel Spacing="6">
-                    <TextBlock Text="文件大小" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <ToggleButton x:Name="SAny" Content="任意大小" Click="SizeChip_Click" Tag="" />
-                        <ToggleButton x:Name="SCustom" Content="自定义范围" Click="SizeChip_Click" Tag="custom" />
-                        <ComboBox x:Name="SizeCond" Visibility="Collapsed" SelectedIndex="0" Width="90">
-                            <ComboBoxItem Content="大于" Tag="greater_than" />
-                            <ComboBoxItem Content="小于" Tag="less_than" />
-                            <ComboBoxItem Content="介于" Tag="between" />
-                        </ComboBox>
-                        <NumberBox x:Name="SizeStart" Visibility="Collapsed" Width="100" Value="1" Minimum="0" />
-                        <TextBlock x:Name="SizeMid" Text="—" Visibility="Collapsed" VerticalAlignment="Center"
-                                   Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                        <NumberBox x:Name="SizeEnd" Visibility="Collapsed" Width="100" Value="10" Minimum="0" />
-                        <ComboBox x:Name="SizeUnit" Visibility="Collapsed" SelectedIndex="1" Width="80">
-                            <ComboBoxItem Content="GB" Tag="gb" />
-                            <ComboBoxItem Content="MB" Tag="mb" />
-                            <ComboBoxItem Content="KB" Tag="kb" />
-                        </ComboBox>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="修改日期" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ToggleButton x:Name="DAny" Content="任意日期" Click="DateChip_Click" Tag="" />
+                            <ToggleButton x:Name="DToday" Content="今天" Click="DateChip_Click" Tag="today" />
+                            <ToggleButton x:Name="DYest" Content="昨天" Click="DateChip_Click" Tag="yesterday" />
+                            <ToggleButton x:Name="D7" Content="最近7天" Click="DateChip_Click" Tag="last_7_days" />
+                            <ToggleButton x:Name="D30" Content="最近30天" Click="DateChip_Click" Tag="last_30_days" />
+                            <ToggleButton x:Name="DCustom" Content="自定义范围" Click="DateChip_Click" Tag="custom" />
+                            <DatePicker x:Name="DateStartPick" Visibility="Collapsed" />
+                            <DatePicker x:Name="DateEndPick" Visibility="Collapsed" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="文件大小" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ToggleButton x:Name="SAny" Content="任意大小" Click="SizeChip_Click" Tag="" />
+                            <ToggleButton x:Name="SCustom" Content="自定义范围" Click="SizeChip_Click" Tag="custom" />
+                            <ComboBox x:Name="SizeCond" Visibility="Collapsed" SelectedIndex="0" Width="90">
+                                <ComboBoxItem Content="大于" Tag="greater_than" />
+                                <ComboBoxItem Content="小于" Tag="less_than" />
+                                <ComboBoxItem Content="介于" Tag="between" />
+                            </ComboBox>
+                            <NumberBox x:Name="SizeStart" Visibility="Collapsed" Width="100" Value="1" Minimum="0" />
+                            <TextBlock x:Name="SizeMid" Text="—" Visibility="Collapsed" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                            <NumberBox x:Name="SizeEnd" Visibility="Collapsed" Width="100" Value="10" Minimum="0" />
+                            <ComboBox x:Name="SizeUnit" Visibility="Collapsed" SelectedIndex="1" Width="80">
+                                <ComboBoxItem Content="GB" Tag="gb" />
+                                <ComboBoxItem Content="MB" Tag="mb" />
+                                <ComboBoxItem Content="KB" Tag="kb" />
+                            </ComboBox>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </StackPanel>
@@ -90,20 +97,20 @@
             <GridView x:Name="ResultGrid" SelectionMode="Extended" DoubleTapped="Result_DoubleTapped" RightTapped="Result_RightTapped">
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="vm:FileItemVM">
-                        <Border Width="116" Height="138" Padding="10" CornerRadius="{StaticResource TileRadius}"
+                        <Border Width="158" Height="188" Padding="12" CornerRadius="{StaticResource TileRadius}"
                                 Background="{ThemeResource AppSurfaceBrush}"
                                 BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                             <StackPanel Spacing="6">
-                                <Grid Height="62">
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="36" Foreground="{ThemeResource AppAccentBrush}" />
+                                <Grid Height="86">
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="44" Foreground="{ThemeResource AppAccentBrush}" />
                                     <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
-                                           Stretch="Uniform" MaxHeight="62" MaxWidth="88"
+                                           Stretch="Uniform" MaxHeight="86" MaxWidth="118"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Grid>
                                 <TextBlock Text="{x:Bind Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                           TextWrapping="Wrap" FontSize="12" Height="30"
+                                           TextWrapping="Wrap" FontSize="13" Height="34"
                                            Foreground="{ThemeResource AppInkBrush}" />
-                                <TextBlock Text="{x:Bind SizeText}" FontSize="11"
+                                <TextBlock Text="{x:Bind SizeText}" FontSize="12"
                                            Foreground="{ThemeResource AppInkTertiaryBrush}" />
                             </StackPanel>
                         </Border>
@@ -111,7 +118,7 @@
                 </GridView.ItemTemplate>
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="124" ItemHeight="146" />
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="196" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
             </GridView>

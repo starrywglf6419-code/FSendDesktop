@@ -96,6 +96,11 @@
     <!-- 覆盖系统底色，让 Mica 后的页面统一暖调 -->
     <SolidColorBrush x:Key="WindowCaptionBackground" Color="Transparent" />
     <SolidColorBrush x:Key="WindowCaptionBackgroundDisabled" Color="Transparent" />
+    <!-- NavigationView 背景透明化：深浅色下都让 Mica 透出来 -->
+    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="NavigationViewPaneBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent" />
 
     <!-- 圆角 / 间距约定 -->
     <x:Double x:Key="CardCornerRadius">12</x:Double>

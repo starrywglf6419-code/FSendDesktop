@@ -3,11 +3,12 @@
     x:Class="FSendDesktop.Views.GalleryPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:FSendDesktop.ViewModels"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid Padding="{StaticResource PagePadding}" RowSpacing="12">
+    <Grid Padding="{StaticResource PagePadding}" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -16,69 +17,80 @@
 
         <Grid>
             <StackPanel>
-                <TextBlock x:Name="TitleText" Text="图库" FontSize="24" FontWeight="SemiBold"
+                <TextBlock Text="图库" FontSize="24" FontWeight="SemiBold"
                            Foreground="{ThemeResource AppInkBrush}" />
-                <TextBlock Text="按相册浏览手机上的照片和视频" FontSize="12"
+                <TextBlock Text="按时间线浏览手机上的照片和视频" FontSize="12"
                            Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="0,2,0,0" />
             </StackPanel>
-            <Button Content="返回相册列表" Click="Back_Click" HorizontalAlignment="Right"
-                    VerticalAlignment="Top" Visibility="Collapsed" x:Name="BackButton" />
         </Grid>
 
-        <!-- 相册封面横排（官方图库首屏） -->
-        <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
-                      HorizontalScrollBarVisibility="Hidden" x:Name="AlbumStripHost">
-            <ItemsControl x:Name="AlbumStrip">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="10" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="local:AlbumEntry"
-                                  xmlns:local="using:FSendDesktop.Models">
-                        <Button Click="AlbumStrip_Click" Padding="0" CornerRadius="{StaticResource TileRadius}">
-                            <StackPanel Width="120" Spacing="4">
-                                <Border Height="90" CornerRadius="{StaticResource TileRadius}"
-                                        Background="{ThemeResource AppAccentSoftBrush}">
-                                    <Image Stretch="UniformToFill" x:Name="CoverImage" />
-                                </Border>
-                                <TextBlock Text="{x:Bind DisplayName}" FontSize="12" MaxLines="1"
-                                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
-                                           Foreground="{ThemeResource AppInkBrush}" />
-                                <TextBlock Text="{x:Bind Count}" FontSize="11" HorizontalAlignment="Center"
-                                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                            </StackPanel>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+        <!-- 过滤 chips：全部/图片/影片 × 年/月/日 -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <ToggleButton x:Name="FAll" Content="全部" IsChecked="True" Click="Filter_Click" Tag="all" />
+                <ToggleButton x:Name="FPhoto" Content="图片" Click="Filter_Click" Tag="photo" />
+                <ToggleButton x:Name="FVideo" Content="影片" Click="Filter_Click" Tag="video" />
+            </StackPanel>
+            <Rectangle Width="1" Fill="{ThemeResource AppStrokeBrush}" Margin="0,4" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="分组" VerticalAlignment="Center" FontSize="12"
+                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                <ToggleButton x:Name="GYear" Content="年" Click="Granularity_Click" Tag="year" />
+                <ToggleButton x:Name="GMonth" Content="月" IsChecked="True" Click="Granularity_Click" Tag="month" />
+                <ToggleButton x:Name="GDay" Content="日" Click="Granularity_Click" Tag="day" />
+            </StackPanel>
+        </StackPanel>
 
-        <!-- 照片网格 -->
-        <GridView Grid.Row="2" x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
-                  ItemClick="PhotoGrid_ItemClick"
-                  ContainerContentChanging="PhotoGrid_ContainerContentChanging">
-            <GridView.ItemTemplate>
-                <DataTemplate x:DataType="local:FileEntry"
-                              xmlns:local="using:FSendDesktop.Models">
-                    <Border Width="132" Height="132" CornerRadius="{StaticResource TileRadius}"
-                            Background="{ThemeResource AppSurfaceBrush}"
-                            BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
-                        <Grid>
-                            <Image x:Name="ThumbImage" Stretch="UniformToFill" />
-                            <FontIcon x:Name="VideoBadge" Glyph="&#xE714;" FontSize="30"
-                                      Foreground="{ThemeResource AppAccentBrush}"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
-                </DataTemplate>
-            </GridView.ItemTemplate>
-            <GridView.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <ItemsWrapGrid Orientation="Horizontal" ItemWidth="140" ItemHeight="140" />
-                </ItemsPanelTemplate>
-            </GridView.ItemsPanel>
-        </GridView>
+        <!-- 时间线主体 + 右侧时间轴 -->
+        <Grid Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="48" />
+            </Grid.ColumnDefinitions>
+
+            <GridView x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
+                      ItemClick="PhotoGrid_ItemClick"
+                      ContainerContentChanging="PhotoGrid_ContainerContentChanging"
+                      ItemsSource="{x:Bind GroupedPhotos}">
+                <GridView.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate x:DataType="vm:PhotoGroupVM">
+                                <TextBlock Text="{x:Bind Label}" FontSize="18" FontWeight="SemiBold"
+                                           Margin="4,10,0,6" Foreground="{ThemeResource AppInkBrush}" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </GridView.GroupStyle>
+                <GridView.ItemTemplate>
+                    <DataTemplate x:DataType="local:FileEntry"
+                                  xmlns:local="using:FSendDesktop.Models">
+                        <Border Width="128" Height="128" CornerRadius="{StaticResource TileRadius}"
+                                Background="{ThemeResource AppSurfaceBrush}"
+                                BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
+                            <Grid>
+                                <Image x:Name="ThumbImage" Stretch="UniformToFill" />
+                                <FontIcon x:Name="VideoBadge" Glyph="&#xE714;" FontSize="26"
+                                          Foreground="{ThemeResource AppAccentBrush}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+                <GridView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="136" ItemHeight="136" />
+                    </ItemsPanelTemplate>
+                </GridView.ItemsPanel>
+            </GridView>
+
+            <!-- 右侧带刻度时间轴：拖动跳转浏览位置 -->
+            <Grid Grid.Column="1" VerticalAlignment="Stretch">
+                <Slider x:Name="TimelineSlider" Orientation="Vertical" HorizontalAlignment="Center"
+                        IsDirectionReversed="True" Width="28" Margin="0,8,0,8"
+                        ValueChanged="Timeline_ValueChanged" Minimum="0" Maximum="100" StepFrequency="0.5"
+                        TickFrequency="10" TickPlacement="Outside" />
+            </Grid>
+        </Grid>
     </Grid>
 </Page>

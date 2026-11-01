@@ -63,6 +63,7 @@ public static class TransferHelper
                 TransferManager.Update(task, done, sw.Elapsed.TotalSeconds, TransferState.Running);
             }
             try { dialog.Hide(); } catch { }
+            task.TargetPath = target;
             TransferManager.Update(task, 0, 0, TransferState.Done);
             await new ContentDialog { XamlRoot = xamlRoot, Title = "下载完成", Content = $"已保存到 {folder}", CloseButtonText = "好" }.ShowAsync();
         }
