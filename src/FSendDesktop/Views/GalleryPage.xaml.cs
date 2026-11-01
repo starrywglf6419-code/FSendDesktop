@@ -77,7 +77,12 @@ public sealed partial class GalleryPage : Page
                 };
             })
             .OrderByDescending(g => g.First().UpdateTimestamp)
-            .Select(g => new PhotoGroupVM { Label = g.Key, Items = g.ToList() })
+            .Select(g =>
+            {
+                var vm = new PhotoGroupVM { Label = g.Key };
+                vm.AddRange(g);
+                return vm;
+            })
             .ToList();
 
         GroupedPhotos.Source = groups;

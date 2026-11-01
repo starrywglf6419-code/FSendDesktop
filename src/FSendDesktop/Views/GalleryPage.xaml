@@ -51,7 +51,7 @@
             <GridView x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
                       ItemClick="PhotoGrid_ItemClick"
                       ContainerContentChanging="PhotoGrid_ContainerContentChanging"
-                      ItemsSource="{x:Bind GroupedPhotos}">
+                      ItemsSource="{x:Bind GroupedPhotos.View, Mode=OneWay}">
                 <GridView.GroupStyle>
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
