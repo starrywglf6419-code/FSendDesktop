@@ -47,7 +47,7 @@
                      VerticalContentAlignment="Top" />
             <Button Grid.Column="1" x:Name="ExpandButton" Click="Expand_Click" VerticalAlignment="Stretch"
                     ToolTipService.ToolTip="全屏输入">
-                <FontIcon Glyph="&#xE98A;" FontSize="14" />
+                <FontIcon Glyph="&#xE8A7;" FontSize="14" />
             </Button>
             <Button Grid.Column="2" x:Name="ClearInputButton" Click="ClearInput_Click" VerticalAlignment="Stretch"
                     ToolTipService.ToolTip="清空输入">
