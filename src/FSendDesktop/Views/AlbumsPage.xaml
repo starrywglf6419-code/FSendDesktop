@@ -14,11 +14,7 @@
         </Grid.RowDefinitions>
 
         <Grid>
-            <StackPanel>
-                <TextBlock Text="相册" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
-                <TextBlock Text="手机上的相册与文件夹管理" FontSize="12"
-                           Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="0,2,0,0" />
-            </StackPanel>
+            <TextBlock Text="相册" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
                 <Button x:Name="NewAlbumButton" Content="新建相册" Style="{StaticResource CoralButtonStyle}" Click="NewAlbum_Click" />
                 <Button Content="删除所选" Click="DeleteSelected_Click" IsEnabled="False" x:Name="DeleteButton" />
@@ -89,7 +85,7 @@
                                Foreground="{ThemeResource AppInkTertiaryBrush}" />
                 </Grid>
                 <GridView Grid.Row="1" x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
-                          ItemClick="PhotoGrid_ItemClick"
+                          ItemClick="PhotoGrid_ItemClick" RightTapped="PhotoGrid_RightTapped"
                           ContainerContentChanging="PhotoGrid_ContainerContentChanging">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:FileEntry"

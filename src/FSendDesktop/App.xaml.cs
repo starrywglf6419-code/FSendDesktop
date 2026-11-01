@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using H.NotifyIcon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -94,18 +94,24 @@ public partial class App : Application
             };
             // H.NotifyIcon 的 ImageSource→ICO 转换在 MSIX 下取不到包内文件（GetFileFromApplicationUriAsync
             // 只认被 PRI 索引的资源，本打包方式不索引 Assets）。改为 Win32 LoadImage 拿 HICON 直接喂底层。
+            // 右键菜单：默认 PopupMenu 模式转换 Win32 菜单时对子菜单/图标项不兼容（右键无反应），改 SecondWindow 模式。
+            _tray.ContextMenuMode = ContextMenuMode.SecondWindow;
+            _tray.NoLeftClickDelay = true;   // 去掉单击延迟（默认为区分双击会等 ~400ms，观感像"点了没反应"）
             _tray.ForceCreate();
             SetTrayIconFromFile();
 
-            // 单击托盘 = 呼出主窗口
+            // 单击托盘 = 呼出主窗口（回 UI 队列执行，句柄状态更稳）
             _tray.LeftClickCommand = new DelegateCommand(_ =>
             {
-                var w = Windows.FirstOrDefault(x => x.Visible) ?? MainWindow ?? EnsureNewWindow();
-                w.Activate();
-                w.AppWindow.Show();
+                UiQueue?.TryEnqueue(() =>
+                {
+                    var w = Windows.FirstOrDefault(x => x.Visible) ?? Windows.FirstOrDefault() ?? EnsureNewWindow();
+                    w.Activate();
+                    w.AppWindow.Show();
+                });
             });
 
-            Log.Write("Tray", "初始化完成（Win32 HICON 注入）");
+            Log.Write("Tray", "初始化完成（Win32 HICON 注入 + SecondWindow 菜单）");
         }
         catch (Exception ex)
         {

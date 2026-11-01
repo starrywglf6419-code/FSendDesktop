@@ -309,6 +309,7 @@ public sealed partial class ConnectPage : Page
 
     private async Task ConnectAsync(DeviceCandidate device)
     {
+        Log.Write("Connect", $"点击连接 {device.ConnectUrl}（_connecting={_connecting}）");
         if (_connecting) return;
         _connecting = true;
         RescanButton.IsEnabled = false;
@@ -316,6 +317,7 @@ public sealed partial class ConnectPage : Page
         try
         {
             var session = await DeviceSession.ConnectAsync(device);
+            Log.Write("Connect", $"会话建立 {session.Info?.DeviceName}");
             AppSettings.AddHistory(new DeviceCandidate
             {
                 Name = session.Info?.DeviceName ?? device.Name,

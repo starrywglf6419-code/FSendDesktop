@@ -1,4 +1,4 @@
-using FSendDesktop.Infrastructure;
+﻿using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
 using Microsoft.UI.Dispatching;
@@ -87,6 +87,7 @@ public sealed partial class MainWindow : Window
             old.MessageReceived -= OnAnyEvent;
         }
         Session = session;
+        _disconnectTimer?.Stop();
         if (session is { } s)
         {
             s.ConnectedChanged += OnSessionConnected;
@@ -105,13 +106,33 @@ public sealed partial class MainWindow : Window
         App.RefreshTrayMenu();
     }
 
+    /// <summary>状态点颜色：灰=未连接 / 绿=已连接 / 橙=连接过但已断开（5 分钟后转灰）。</summary>
+    private DispatcherQueueTimer? _disconnectTimer;
+
     private void OnSessionConnected(bool ok)
     {
         App.UiQueue?.TryEnqueue(() =>
         {
-            DeviceDot.Foreground = ok ? AppSuccessBrush() : AppDangerBrush();
-            DeviceState.Text = ok ? "已连接" : "重连中…";
-            if (!ok) ShowTopBanner($"与 {Session?.Info?.DeviceName ?? "设备"} 的连接断开，正在重连…", InfoBarSeverity.Warning);
+            if (ok)
+            {
+                _disconnectTimer?.Stop();
+                DeviceDot.Foreground = AppSuccessBrush();
+                DeviceState.Text = "已连接";
+                return;
+            }
+            // 断开：先亮橙提示"曾经连过"，5 分钟无重连再转灰
+            DeviceDot.Foreground = AppAccentBrush();
+            DeviceState.Text = "已断开";
+            ShowTopBanner($"与 {Session?.Info?.DeviceName ?? "设备"} 的连接断开，正在重连…", InfoBarSeverity.Warning);
+            _disconnectTimer?.Stop();
+            _disconnectTimer = DispatcherQueue.CreateTimer();
+            _disconnectTimer.Interval = TimeSpan.FromMinutes(5);
+            _disconnectTimer.Tick += (_, _) =>
+            {
+                _disconnectTimer?.Stop();
+                if (Session is null || !Session.IsConnected) DeviceDot.Foreground = AppInkTertiary();
+            };
+            _disconnectTimer.Start();
         });
     }
 
@@ -134,6 +155,8 @@ public sealed partial class MainWindow : Window
         : new SolidColorBrush(new Windows.UI.Color { A = 255, R = 93, G = 122, B = 78 });
     private static Brush AppDangerBrush() => Application.Current.Resources.TryGetValue("AppDangerBrush", out var v2) ? (Brush)v2
         : new SolidColorBrush(new Windows.UI.Color { A = 255, R = 179, G = 69, B = 58 });
+    private static Brush AppAccentBrush() => Application.Current.Resources.TryGetValue("AppAccentBrush", out var v4) ? (Brush)v4
+        : new SolidColorBrush(new Windows.UI.Color { A = 255, R = 201, G = 100, B = 66 });
     private static Brush AppInkTertiary() => Application.Current.Resources.TryGetValue("AppInkTertiaryBrush", out var v3) ? (Brush)v3 : new SolidColorBrush(Microsoft.UI.Colors.Gray);
 
     /// <summary>顶部横幅（成功 3 秒自动收起）。</summary>
@@ -190,10 +213,24 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private string? _lastPageTag;
+
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is not NavigationViewItem item) return;
         var tag = item.Tag as string;
+
+        // 投影是动作不是页面：开窗口后恢复到之前的页面，不跳动
+        if (tag == "screen")
+        {
+            Views.ScreenWindow.Launch(this);
+            var restore = _lastPageTag is { Length: > 0 } ? _lastPageTag : "connect";
+            var restoreItem = Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => (string?)i.Tag == restore);
+            if (restoreItem is not null) Nav.SelectedItem = restoreItem;
+            return;
+        }
+        _lastPageTag = tag;
+
         switch (tag)
         {
             case "connect":
@@ -219,10 +256,6 @@ public sealed partial class MainWindow : Window
                 break;
             case "received":
                 RootFrame.Navigate(typeof(Views.ReceivedPage));
-                break;
-            case "screen":
-                Views.ScreenWindow.Launch(this);
-                Nav.SelectedItem = Nav.MenuItems.OfType<NavigationViewItem>().First(i => (string?)i.Tag == (RootFrame.Content is Views.ConnectPage ? "connect" : "files"));
                 break;
             case "settings":
                 RootFrame.Navigate(typeof(Views.SettingsPage));

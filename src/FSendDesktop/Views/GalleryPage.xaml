@@ -15,14 +15,8 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid>
-            <StackPanel>
-                <TextBlock Text="图库" FontSize="24" FontWeight="SemiBold"
-                           Foreground="{ThemeResource AppInkBrush}" />
-                <TextBlock Text="按时间线浏览手机上的照片和视频" FontSize="12"
-                           Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="0,2,0,0" />
-            </StackPanel>
-        </Grid>
+        <TextBlock Text="图库" FontSize="24" FontWeight="SemiBold"
+                   Foreground="{ThemeResource AppInkBrush}" />
 
         <!-- 过滤 chips：全部/图片/影片 × 年/月/日 -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="14">
@@ -48,8 +42,17 @@
                 <ColumnDefinition Width="48" />
             </Grid.ColumnDefinitions>
 
+            <!-- 当前位置标签：页面级浮层，不受 rail 窄条裁切 -->
+            <Border x:Name="RailTip" Grid.ColumnSpan="2" CornerRadius="6" Padding="8,3"
+                    Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppAccentBrush}"
+                    BorderThickness="1" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,10,60,0" IsHitTestVisible="False">
+                <TextBlock x:Name="RailTipText" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{ThemeResource AppInkBrush}" />
+            </Border>
+
             <GridView x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
-                      ItemClick="PhotoGrid_ItemClick"
+                      ItemClick="PhotoGrid_ItemClick" RightTapped="PhotoGrid_RightTapped"
                       ContainerContentChanging="PhotoGrid_ContainerContentChanging"
                       ItemsSource="{x:Bind GroupedPhotos.View, Mode=OneWay}">
                 <GridView.GroupStyle>
@@ -84,7 +87,7 @@
                 </GridView.ItemsPanel>
             </GridView>
 
-            <!-- 右侧时间轴：年份数字刻度 + 月/日短线刻度，位置按照片数量分布（对齐官方） -->
+            <!-- 右侧时间轴：年份数字刻度 + 每年 11 条月短线（位置按照片数量分布，对齐官方） -->
             <Grid Grid.Column="1" x:Name="RailRoot" VerticalAlignment="Stretch" Width="64" Margin="0,4,0,4"
                   PointerPressed="Rail_PointerPressed" PointerMoved="Rail_PointerMoved"
                   PointerReleased="Rail_PointerReleased" PointerCaptureLost="Rail_PointerReleased">
@@ -97,12 +100,6 @@
                 <Border x:Name="RailThumb" Grid.ColumnSpan="2" Width="14" Height="14" CornerRadius="7"
                         Background="{ThemeResource AppAccentBrush}" HorizontalAlignment="Right"
                         Margin="0,0,0,0" VerticalAlignment="Top" IsHitTestVisible="False" />
-                <Border x:Name="RailTip" Grid.ColumnSpan="2" CornerRadius="6" Padding="7,3"
-                        Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppAccentBrush}"
-                        BorderThickness="1" HorizontalAlignment="Right" VerticalAlignment="Top"
-                        IsHitTestVisible="False" Visibility="Collapsed">
-                    <TextBlock x:Name="RailTipText" FontSize="11" Foreground="{ThemeResource AppInkBrush}" />
-                </Border>
             </Grid>
         </Grid>
     </Grid>

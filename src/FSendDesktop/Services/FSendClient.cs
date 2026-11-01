@@ -83,11 +83,22 @@ public sealed class FSendClient : IDisposable
 
     public async Task<DeviceInfoResult?> GetDeviceInfoAsync(CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, "deviceInfo");
-        AddCommonHeaders(req);
-        using var resp = await _http.SendAsync(req, ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        return JsonSerializer.Deserialize<DeviceInfoResult>(body, JsonOpts);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Infrastructure.Log.Write("FSendClient", $"deviceInfo -> {BaseUrl}");
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "deviceInfo");
+            AddCommonHeaders(req);
+            using var resp = await _http.SendAsync(req, ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            Infrastructure.Log.Write("FSendClient", $"deviceInfo <- {(int)resp.StatusCode} {sw.ElapsedMilliseconds}ms len={body.Length}");
+            return JsonSerializer.Deserialize<DeviceInfoResult>(body, JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            Infrastructure.Log.Write("FSendClient", $"deviceInfo !! {ex.GetType().Name}: {ex.Message} ({sw.ElapsedMilliseconds}ms)");
+            throw;
+        }
     }
 
     public Task<PathResult?> ListPathAsync(string path, bool showHidden = false, CancellationToken ct = default)
@@ -296,7 +307,7 @@ public sealed class FSendClient : IDisposable
         throw new InvalidOperationException($"preUpload 失败: {body}");
     }
 
-    /// <summary>上传文件正文到 targetFolder（相对手机存储）。</summary>
+    /// <summary>上传文件正文到 targetFolder（相对手机存储）。打开文件遇瞬时占用（杀软扫描）自动重试。</summary>
     public async Task UploadFileAsync(
         string localFilePath, string? targetFolder, string? remoteName,
         IProgress<(long done, long total)>? progress, CancellationToken ct = default)
@@ -305,9 +316,21 @@ public sealed class FSendClient : IDisposable
         remoteName ??= fi.Name;
         var sessionId = Guid.NewGuid().ToString("D");
 
+        System.IO.Stream OpenLocal()
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try { return fi.OpenRead(); }
+                catch (IOException) when (attempt < 4)
+                {
+                    System.Threading.Thread.Sleep(400);
+                }
+            }
+        }
+
         using var req = new HttpRequestMessage(HttpMethod.Post, "upload")
         {
-            Content = new StreamContent(fi.OpenRead())
+            Content = new StreamContent(OpenLocal())
         };
         req.Content!.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         req.Headers.Add("fname", Uri.EscapeDataString(remoteName));
@@ -326,13 +349,15 @@ public sealed class FSendClient : IDisposable
         {
             var buffer = new byte[256 * 1024];
             var ms = new MemoryStream();
-            using var src = fi.OpenRead();
-            long done = 0; int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
+            using (var src = OpenLocal())
             {
-                await ms.WriteAsync(buffer.AsMemory(0, read), ct);
-                done += read;
-                progress.Report((done, fi.Length));
+                long done = 0; int read;
+                while ((read = await src.ReadAsync(buffer, ct)) > 0)
+                {
+                    await ms.WriteAsync(buffer.AsMemory(0, read), ct);
+                    done += read;
+                    progress.Report((done, fi.Length));
+                }
             }
             ms.Position = 0;
             req.Content = new StreamContent(ms);

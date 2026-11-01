@@ -665,7 +665,14 @@ public sealed partial class FilesPage : Page
         try
         {
             await Session.Client.DeleteAsync(entries.Select(s => s.AbsolutePath).ToList());
-            await LoadAsync();
+            // 局部移除：全量重建会让长列表滚回开头
+            foreach (var e in entries)
+            {
+                var vm = Items.FirstOrDefault(v => v.Entry.AbsolutePath == e.AbsolutePath);
+                if (vm is not null) Items.Remove(vm);
+            }
+            EmptyText.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateCommands();
         }
         catch (Exception ex)
         {

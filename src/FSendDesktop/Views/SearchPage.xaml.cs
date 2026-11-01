@@ -209,24 +209,14 @@ public sealed partial class SearchPage : Page
     private void Result_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         var entry = EntryFrom(e.OriginalSource);
-        if (entry is null) return;
-        var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
-        if (entry.IsFolder)
+        if (entry is null || Session is null) return;
+        var menu = FileMenu.Build(entry, Session, this, onChanged: () =>
         {
-            var open = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = "在文件页打开所在目录" };
-            open.Click += (_, _) =>
-            {
-                var dir = entry.AbsolutePath[..entry.AbsolutePath.LastIndexOf('/')];
-                if (Owner is { } w) { w.NavigateTo("files"); }
-            };
-            menu.Items.Add(open);
-        }
-        else
-        {
-            var dl = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = "下载" };
-            dl.Click += async (_, _) => await TransferHelper.DownloadOneAsync(Session, entry, XamlRoot);
-            menu.Items.Add(dl);
-        }
+            var vm = Items.FirstOrDefault(v => v.Entry.AbsolutePath == entry.AbsolutePath);
+            if (vm is not null) Items.Remove(vm);
+            EmptyText.Text = Items.Count == 0 ? "没有匹配的结果" : $"找到 {Items.Count} 项";
+            EmptyText.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        });
         menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
     }
 

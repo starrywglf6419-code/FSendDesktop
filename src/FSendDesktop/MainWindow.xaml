@@ -28,7 +28,7 @@
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         IsTitleBarAutoPaddingEnabled="False"
-                        OpenPaneLength="216"
+                        OpenPaneLength="162"
                         SelectionChanged="Nav_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="连接" Tag="connect" IsSelected="True">
@@ -66,10 +66,10 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
-                <!-- 状态点放 Icon 槽：栏收起时只显示绿点，不会再漏出半截文字 -->
+                <!-- 状态点放 Icon 槽：栏收起时只显示圆点。实心 ● 比空心字形醒目 -->
                 <NavigationViewItem x:Name="DeviceFooter" IsSelected="False" SelectsOnInvoked="False">
                     <NavigationViewItem.Icon>
-                        <FontIcon x:Name="DeviceDot" Glyph="&#xE768;" FontSize="14" />
+                        <FontIcon x:Name="DeviceDot" Glyph="&#x25CF;" FontFamily="Segoe UI" FontSize="13" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.Content>
                         <StackPanel VerticalAlignment="Center" Spacing="0" MinWidth="140">

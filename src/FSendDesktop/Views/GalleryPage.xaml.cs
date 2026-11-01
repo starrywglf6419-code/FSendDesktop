@@ -112,7 +112,7 @@ public sealed partial class GalleryPage : Page
         Regroup();
     }
 
-    // ---------- 右侧时间轴：刻度位置 = 累计照片占比，年份画数字、月/日画短线 ----------
+    // ---------- 右侧时间轴：年份画数字 + 每年 11 条月短线（含 1 月与年刻度重合），位置都按累计照片占比 ----------
 
     private bool _railDragging;
     private ScrollViewer? _gridSV;
@@ -128,60 +128,87 @@ public sealed partial class GalleryPage : Page
         var total = TotalCount;
         if (total == 0) return;
 
-        double h = RailHeight;
+        // 汇总刻度点：type 1=年（数字标签+长刻度） type 0=月（短线）
+        var ticks = new List<(double frac, int type, int year, int month)>();
+        int lastYear = int.MinValue, lastMonth = int.MinValue;
         int cum = 0;
-        int lastYear = int.MinValue;
         foreach (var g in _groups)
         {
-            double y = cum / (double)total * h;
-            var first = g.Count > 0 ? g[0] : null;
-            int year = first is null ? lastYear
-                : DateTimeOffset.FromUnixTimeMilliseconds(first.UpdateTimestamp).LocalDateTime.Year;
-
-            bool isYearBoundary = year != lastYear;
-            lastYear = year;
-
-            if (isYearBoundary)
+            foreach (var p in g)
             {
-                // 年份数字 + 长刻度
-                var label = new TextBlock
+                var d = DateTimeOffset.FromUnixTimeMilliseconds(p.UpdateTimestamp).LocalDateTime;
+                if (d.Year != lastYear)
                 {
-                    Text = year.ToString(),
-                    FontSize = 12,
-                    Foreground = (Brush)Application.Current.Resources["AppInkSecondaryBrush"],
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, 0, 4, 0)
-                };
-                Canvas.SetTop(label, Math.Max(0, y - 9));
-                RailLabels.Children.Add(label);
+                    ticks.Add((total > 0 ? (double)cum / total : 0, 1, d.Year, d.Month));
+                    lastYear = d.Year;
+                    lastMonth = int.MinValue;
+                }
+                if (d.Month != lastMonth)
+                {
+                    ticks.Add((total > 0 ? (double)cum / total : 0, 0, d.Year, d.Month));
+                    lastMonth = d.Month;
+                }
+                cum++;
+            }
+        }
 
+        double h = RailHeight;
+        double lastLabelY = -100;
+        foreach (var (frac, type, year, month) in ticks)
+        {
+            var y = Math.Clamp(frac * h, 0, h);
+            if (type == 1)
+            {
+                // 年份数字 + 长刻度（底部防重叠：离上一标签太近就不画）
+                if (y - lastLabelY >= 18)
+                {
+                    var label = new TextBlock
+                    {
+                        Text = year.ToString(),
+                        FontSize = 12,
+                        Foreground = (Brush)Application.Current.Resources["AppInkSecondaryBrush"],
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Margin = new Thickness(0, 0, 4, 0)
+                    };
+                    Canvas.SetTop(label, Math.Max(0, y - 9));
+                    RailLabels.Children.Add(label);
+                    lastLabelY = Math.Max(0, y - 9);
+                }
                 RailTicks.Children.Add(new Border
                 {
                     Width = 14, Height = 2,
                     Background = (Brush)Application.Current.Resources["AppInkSecondaryBrush"],
                     VerticalAlignment = VerticalAlignment.Top
                 });
-                var tick = RailTicks.Children[^1];
-                Canvas.SetTop(tick, Math.Max(0, y - 1));
+                Canvas.SetTop(RailTicks.Children[^1], Math.Max(0, y - 1));
             }
             else
             {
-                // 月/日短线刻度
+                // 月短线（与年刻度重合的 1 月由上面 type=1 覆盖位置，这里画略短的线）
                 RailTicks.Children.Add(new Border
                 {
-                    Width = 7, Height = 1,
+                    Width = 8, Height = 1,
                     Background = (Brush)Application.Current.Resources["AppStrokeStrongBrush"],
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Top
                 });
-                var tick = RailTicks.Children[^1];
-                Canvas.SetTop(tick, Math.Max(0, y));
+                Canvas.SetTop(RailTicks.Children[^1], Math.Max(0, y));
             }
-            cum += g.Count;
         }
 
-        // 缩略图滚动后同步滑块位置
         UpdateRailFromScroll();
+    }
+
+    /// <summary>RailTip 短格式：26.9.30 / 26.9。</summary>
+    private static string ShortLabel(string label)
+    {
+        // "2026年9月30日" / "2026年9月" / "2026年" → 26.9.30 / 26.9 / 26
+        var m = System.Text.RegularExpressions.Regex.Match(label, @"^(\d{4})年(\d{1,2})月(\d{1,2})");
+        if (m.Success) return $"{m.Groups[1].Value[2..]}.{m.Groups[2].Value}.{m.Groups[3].Value}";
+        var m2 = System.Text.RegularExpressions.Regex.Match(label, @"^(\d{4})年(\d{1,2})月");
+        if (m2.Success) return $"{m2.Groups[1].Value[2..]}.{m2.Groups[2].Value}";
+        var m3 = System.Text.RegularExpressions.Regex.Match(label, @"^(\d{4})年");
+        return m3.Success ? m3.Groups[1].Value[2..] : label;
     }
 
     private void HookRailScrollSync()
@@ -213,9 +240,10 @@ public sealed partial class GalleryPage : Page
     {
         double h = RailHeight;
         RailThumb.Margin = new Thickness(0, Math.Clamp(frac * h - 7, 0, Math.Max(0, h - 14)), 0, 0);
-        RailTipText.Text = label;
-        RailTip.Visibility = _railDragging || _groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RailTip.Margin = new Thickness(0, Math.Clamp(frac * h - 30, 0, Math.Max(0, h - 26)), 0, 0);
+        RailTipText.Text = ShortLabel(label);
+        RailTip.Visibility = _groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 标签跟随 thumb（标签在页面层，相对 rail 顶部偏移 + 页内 margin 基准 10）
+        RailTip.Margin = new Thickness(0, Math.Clamp(10 + frac * h - 12, 4, Math.Max(4, h - 20)), 60, 0);
     }
 
     /// <summary>索引 → 所属分组标签。</summary>
@@ -290,6 +318,24 @@ public sealed partial class GalleryPage : Page
         if (e.ClickedItem is not FileEntry entry || Session is null) return;
         var mediaList = _flat.Where(c => FileIcons.IsMedia(c.Name)).ToList();
         await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
+    }
+
+    /// <summary>右键 = 文件页同款菜单（预览/下载/重命名/删除/复制/剪切）。</summary>
+    private void PhotoGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (Session is null) return;
+        var entry = EntryFrom(e.OriginalSource);
+        if (entry is null) return;
+        var menu = FileMenu.Build(entry, Session, this, onChanged: null);
+        menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
+    }
+
+    private FileEntry? EntryFrom(object? originalSource)
+    {
+        var fe = originalSource as FrameworkElement;
+        while (fe is not null && fe.DataContext is not FileEntry)
+            fe = fe.Parent as FrameworkElement ?? (fe as ContentPresenter)?.Content as FrameworkElement;
+        return fe?.DataContext as FileEntry;
     }
 
     // ---------- 缩略图（ContainerContentChanging，视频走图标） ----------

@@ -14,12 +14,8 @@
         </Grid.RowDefinitions>
 
         <Grid>
-            <StackPanel>
-                <TextBlock Text="已接收" FontSize="20" FontWeight="SemiBold"
-                           Foreground="{ThemeResource AppInkBrush}" />
-                <TextBlock Text="从电脑发到手机的文件都会出现在这里（对应手机 App 的「已接收」）"
-                           FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" Margin="0,2,0,0" />
-            </StackPanel>
+            <TextBlock Text="已接收" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{ThemeResource AppInkBrush}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Spacing="6">
                 <Button x:Name="OpenFolderButton" Click="OpenFolder_Click" Style="{StaticResource SubtleButtonStyle}"
                         ToolTipService.ToolTip="打开手机上的接收目录">

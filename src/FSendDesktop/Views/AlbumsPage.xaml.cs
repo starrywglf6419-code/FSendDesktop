@@ -153,6 +153,24 @@ public sealed partial class AlbumsPage : Page
         await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
     }
 
+    /// <summary>相册内容右键 = 文件页同款菜单。</summary>
+    private void PhotoGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (Session is null) return;
+        var entry = EntryFrom(e.OriginalSource);
+        if (entry is null) return;
+        var menu = FileMenu.Build(entry, Session, this, onChanged: null);
+        menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
+    }
+
+    private FileEntry? EntryFrom(object? originalSource)
+    {
+        var fe = originalSource as FrameworkElement;
+        while (fe is not null && fe.DataContext is not FileEntry)
+            fe = fe.Parent as FrameworkElement ?? (fe as ContentPresenter)?.Content as FrameworkElement;
+        return fe?.DataContext as FileEntry;
+    }
+
     // ---------- 相册内容缩略图 ----------
 
     private static bool IsVideoName(string name) =>
@@ -244,7 +262,7 @@ public sealed partial class AlbumsPage : Page
 
     private void AlbumGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        var entry = EntryFrom(e.OriginalSource);
+        var entry = AlbumEntryFrom(e.OriginalSource);
         if (entry is null) return;
         var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
         var open = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = "查看照片" };
@@ -293,7 +311,7 @@ public sealed partial class AlbumsPage : Page
         menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
     }
 
-    private AlbumEntry? EntryFrom(object? originalSource)
+    private AlbumEntry? AlbumEntryFrom(object? originalSource)
     {
         var fe = originalSource as FrameworkElement;
         while (fe is not null && fe.DataContext is not AlbumEntry)

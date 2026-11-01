@@ -4,20 +4,21 @@ using FSendDesktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Media.Core;
-using Windows.System;
+using Windows.Storage;
 
 namespace FSendDesktop.Views;
 
-/// <summary>媒体查看器（独立窗口）：图片缩放/切换、视频音乐流式播放、底部预览横条。</summary>
+/// <summary>媒体查看器（独立窗口）：图片适应窗口/滚轮缩放、视频音乐流式播放、底部虚拟化预览横条。</summary>
 public sealed partial class MediaViewerWindow : Window
 {
     private readonly DeviceSession _session;
     private readonly List<FileEntry> _items;
     private int _index;
     private readonly SemaphoreSlim _stripGate = new(3);
+    private bool _sliderSyncing;
 
     public MediaViewerWindow(DeviceSession session, List<FileEntry> items, FileEntry current)
     {
@@ -26,9 +27,8 @@ public sealed partial class MediaViewerWindow : Window
         _items = items;
         _index = Math.Max(0, items.FindIndex(i => i.AbsolutePath == current.AbsolutePath));
         Title = "媒体查看 · 文件闪传";
-        var size = new Windows.Graphics.SizeInt32(1100, 800);
-        AppWindow.Resize(size);
         AppWindow.SetIcon("Assets/AppIcon.ico");
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1480, 1020));   // 固定大尺寸，别再玩动态计算
 
         // 无 win32 额头：顶栏兼任标题栏拖拽区，右侧留系统按钮
         ExtendsContentIntoTitleBar = true;
@@ -38,21 +38,20 @@ public sealed partial class MediaViewerWindow : Window
         AppWindow.TitleBar.ButtonHoverBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 60, 58, 54);
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 28, 27, 25);
 
-        // 照片默认适应窗口：把 Image 尺寸钉到视口（ScrollViewer 会给内容无限空间）
-        ImageHost.SizeChanged += (_, _) => FitImageToHost();
+        // 照片默认适应窗口：把 Image 尺寸钉到外层容器（ScrollViewer 会给内容无限空间）
+        MediaHost.SizeChanged += (_, _) => FitImageToHost();
 
         Strip.ItemsSource = _items;
-        StripToggle.Toggled += StripToggle_Toggled;
-        StripToggle.IsOn = true;   // 预览条默认展开（XAML 里设会触发解析期崩溃）
-        Activated += (_, _) => ApplyCurrent();
+        StripToggle.IsChecked = true;
+        Activated += (_, _) => FitImageToHost();   // 激活时补一次布局
         ShowCurrent();
     }
 
-    /// <summary>把图片显示区钉到 ScrollViewer 视口大小（zoom 从这里起算），实现默认适应窗口。</summary>
+    /// <summary>把图片显示区钉到外层容器大小（zoom 从这里起算），实现默认适应窗口。</summary>
     private void FitImageToHost()
     {
-        var w = ImageHost.ViewportWidth;
-        var h = ImageHost.ViewportHeight;
+        var w = MediaHost.ActualWidth;
+        var h = MediaHost.ActualHeight;
         if (w <= 0 || h <= 0) return;
         if (Math.Abs(ImageCtrl.Width - w) > 1 || Math.Abs(ImageCtrl.Height - h) > 1)
         {
@@ -84,11 +83,12 @@ public sealed partial class MediaViewerWindow : Window
         if (IsVideo(e) || IsAudio(e))
         {
             Player.Visibility = Visibility.Visible;
-            Player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(StreamUrl(e)));
+            Player.Source = MediaSource.CreateFromUri(new Uri(StreamUrl(e)));
         }
         else
         {
             ImageHost.Visibility = Visibility.Visible;
+            FitImageToHost();   // 布局稳定后立即钉尺寸
             LoadImageAsync(e);
         }
 
@@ -125,9 +125,107 @@ public sealed partial class MediaViewerWindow : Window
         await Task.CompletedTask;
     }
 
-    private void ZoomIn_Click(object sender, RoutedEventArgs e) => ImageHost.ChangeView(null, null, Math.Min(8, ImageHost.ZoomFactor * 1.25f), false);
-    private void ZoomOut_Click(object sender, RoutedEventArgs e) => ImageHost.ChangeView(null, null, Math.Max(1, ImageHost.ZoomFactor / 1.25f), false);
-    private void ZoomReset_Click(object sender, RoutedEventArgs e) => ImageHost.ChangeView(0, 0, 1, false);
+    // ---------- 缩放（滚轮 / 滑条 / 按钮，以指针或中心为锚点） ----------
+
+    private void ImageHost_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        var delta = e.GetCurrentPoint(ImageHost).Properties.MouseWheelDelta;
+        if (delta == 0) { e.Handled = true; return; }
+        var pos = e.GetCurrentPoint(ImageCtrl).Position;
+        ZoomAt(delta > 0 ? 1.2 : 1 / 1.2, pos.X, pos.Y);
+        e.Handled = true;
+    }
+
+    /// <summary>围绕指定点缩放：先把锚点内容坐标平移回视野中心，再设置新 zoom。</summary>
+    private void ZoomAt(double factor, double anchorX, double anchorY)
+    {
+        var old = ImageHost.ZoomFactor;
+        var zoom = Math.Clamp(old * factor, ImageHost.MinZoomFactor, ImageHost.MaxZoomFactor);
+        if (Math.Abs(zoom - old) < 0.001) return;
+        // 锚点相对当前视野中心的偏移（内容坐标）
+        var cx = ImageHost.ActualWidth / 2 - anchorX;   // <0 表示锚点在中心右侧
+        var cy = ImageHost.ActualHeight / 2 - anchorY;
+        var offsetX = (cx + ImageHost.HorizontalOffset) * zoom / old - cx;
+        var offsetY = (cy + ImageHost.VerticalOffset) * zoom / old - cy;
+        ImageHost.ChangeView(offsetX, offsetY, (float)zoom, true);
+    }
+
+    private void ZoomIn_Click(object sender, RoutedEventArgs e)
+        => ImageHost.ChangeView(null, null, Math.Min(8, ImageHost.ZoomFactor * 1.25f), false);
+    private void ZoomOut_Click(object sender, RoutedEventArgs e)
+        => ImageHost.ChangeView(null, null, Math.Max(1, ImageHost.ZoomFactor / 1.25f), false);
+
+    private void FitWindow_Click(object sender, RoutedEventArgs e)
+    {
+        FitImageToHost();
+        ImageHost.ChangeView(0, 0, 1, false);
+    }
+
+    private void ZoomSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_sliderSyncing) return;
+        ImageHost.ChangeView(null, null, (float)e.NewValue, false);
+    }
+
+    private void SyncZoomSlider()
+    {
+        if (ZoomSlider is null) return;
+        _sliderSyncing = true;
+        ZoomSlider.Value = ImageHost.ZoomFactor;
+        _sliderSyncing = false;
+    }
+
+    // ---------- 删除 / 复制 / 下载 ----------
+
+    private async void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_items.Count == 0) return;
+        var entry = _items[_index];
+        var confirm = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot!,
+            Title = "确认删除",
+            Content = $"将删除手机上的「{entry.Name}」，删除后无法恢复。",
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            await _session.Client.DeleteAsync(new List<string> { entry.AbsolutePath });
+            _items.RemoveAt(_index);
+            if (_items.Count == 0) { Close(); return; }
+            ShowCurrent();
+        }
+        catch (Exception ex)
+        {
+            var err = new ContentDialog { XamlRoot = Content.XamlRoot!, Title = "删除失败", Content = ex.Message, CloseButtonText = "好" };
+            await err.ShowAsync();
+        }
+    }
+
+    private async void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        if (_items.Count == 0) return;
+        try
+        {
+            var entry = _items[_index];
+            var tmp = Path.Combine(Path.GetTempPath(), "fsend_copy_" + entry.Name);
+            using (var net = await _session.Client.DownloadFileStreamAsync(entry.AbsolutePath))
+            using (var fs = File.Create(tmp))
+                await net.CopyToAsync(fs);
+
+            var pkg = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            var file = await StorageFile.GetFileFromPathAsync(tmp);
+            pkg.SetStorageItems(new List<IStorageItem> { file });
+            Clipboard.SetContent(pkg);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Viewer.Copy", ex.Message);
+        }
+    }
 
     private async void Download_Click(object sender, RoutedEventArgs e)
     {
@@ -135,10 +233,11 @@ public sealed partial class MediaViewerWindow : Window
         await TransferHelper.DownloadOneAsync(_session, _items[_index], Content.XamlRoot!);
     }
 
-    private void StripToggle_Toggled(object sender, RoutedEventArgs e)
+    // ---------- 预览条 ----------
+
+    private void StripToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (Strip is null) return;   // 解析期可能提前触发
-        Strip.Visibility = StripToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        StripHost.Visibility = StripToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void StripItem_Click(object sender, RoutedEventArgs e)
@@ -152,7 +251,6 @@ public sealed partial class MediaViewerWindow : Window
     {
         if (sender is not Image img) return;
         if (args.NewValue is not FileEntry entry) return;
-        var url = $"{_session.Client.BaseUrl}/file?path={Uri.EscapeDataString(entry.AbsolutePath)}&download=true";
         img.Tag = entry.AbsolutePath;
         try
         {
@@ -177,6 +275,7 @@ public sealed partial class MediaViewerWindow : Window
             sv?.ChangeView(Math.Max(0, _index * 78 - 300), null, null, true);
         }
         catch { }
+        SyncZoomSlider();
     }
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject

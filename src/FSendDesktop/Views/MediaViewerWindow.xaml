@@ -21,16 +21,37 @@
                 <TextBlock x:Name="CountText" Text="" Foreground="#928F86" VerticalAlignment="Center" FontSize="12" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                <Button Click="ZoomOut_Click" Background="Transparent" ToolTipService.ToolTip="缩小（-）">
-                    <FontIcon Glyph="&#xE71F;" FontSize="14" Foreground="#F3F1EA" />
-                </Button>
-                <Button Click="ZoomReset_Click" Background="Transparent" ToolTipService.ToolTip="适应窗口">
+                <ToggleButton x:Name="StripToggle" Click="StripToggle_Click" Background="Transparent"
+                              ToolTipService.ToolTip="预览条">
+                    <FontIcon Glyph="&#xE7F4;" FontSize="14" Foreground="#F3F1EA" />
+                </ToggleButton>
+                <Button Background="Transparent" ToolTipService.ToolTip="缩放">
                     <FontIcon Glyph="&#xE8A3;" FontSize="14" Foreground="#F3F1EA" />
+                    <Button.Flyout>
+                        <Flyout Placement="Bottom">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Padding="4">
+                                <Button Click="ZoomOut_Click" Background="Transparent" Padding="6,2"
+                                        ToolTipService.ToolTip="缩小（-）">
+                                    <FontIcon Glyph="&#xE71F;" FontSize="14" />
+                                </Button>
+                                <Slider x:Name="ZoomSlider" Width="160" Minimum="1" Maximum="8" StepFrequency="0.1"
+                                        ValueChanged="ZoomSlider_ValueChanged" />
+                                <Button Click="ZoomIn_Click" Background="Transparent" Padding="6,2"
+                                        ToolTipService.ToolTip="放大（+）">
+                                    <FontIcon Glyph="&#xE8A3;" FontSize="14" />
+                                </Button>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
                 </Button>
-                <Button Click="ZoomIn_Click" Background="Transparent" ToolTipService.ToolTip="放大（+）">
-                    <FontIcon Glyph="&#xE8A3;" FontSize="14" Foreground="#F3F1EA" RenderTransformOrigin="0.5,0.5">
-                        <FontIcon.RenderTransform><RotateTransform Angle="180" /></FontIcon.RenderTransform>
-                    </FontIcon>
+                <Button Click="FitWindow_Click" Background="Transparent" ToolTipService.ToolTip="适应窗口">
+                    <FontIcon Glyph="&#xE9A6;" FontSize="14" Foreground="#F3F1EA" />
+                </Button>
+                <Button Click="Delete_Click" Background="Transparent" ToolTipService.ToolTip="删除手机上的文件">
+                    <FontIcon Glyph="&#xE74D;" FontSize="14" Foreground="#F3F1EA" />
+                </Button>
+                <Button Click="Copy_Click" Background="Transparent" ToolTipService.ToolTip="复制到电脑剪贴板">
+                    <FontIcon Glyph="&#xE8C8;" FontSize="14" Foreground="#F3F1EA" />
                 </Button>
                 <Button Click="Download_Click" Background="Transparent" ToolTipService.ToolTip="下载原文件">
                     <FontIcon Glyph="&#xE896;" FontSize="14" Foreground="#F3F1EA" />
@@ -38,12 +59,11 @@
             </StackPanel>
         </Grid>
 
-        <!-- 内容 -->
-        <Grid Grid.Row="1">
+        <!-- 内容（外层容器尺寸与内容无关，用它钉 Image 尺寸才可靠） -->
+        <Grid Grid.Row="1" x:Name="MediaHost">
             <ScrollViewer x:Name="ImageHost" ZoomMode="Enabled" MinZoomFactor="1" MaxZoomFactor="8"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                          Background="Transparent">
-                <!-- 尺寸由 SizeChanged 钉到视口，保证默认适应窗口（ScrollViewer 会给内容无限空间，必须显式约束） -->
+                          Background="Transparent" PointerWheelChanged="ImageHost_PointerWheelChanged">
                 <Image x:Name="ImageCtrl" Stretch="Uniform" />
             </ScrollViewer>
             <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True"
@@ -61,17 +81,12 @@
             </Button>
         </Grid>
 
-        <!-- 底部预览横条（可开关，对齐官方） -->
-        <Border Grid.Row="2" Background="#33000000" Padding="10,8">
-            <StackPanel Spacing="6">
-                <!-- 注意：IsOn 不能写在 XAML 里 —— 解析期触发 Toggled 时 StripHost 尚未赋值，会导致整个窗口初始化崩溃 -->
-                <ToggleSwitch x:Name="StripToggle" OnContent="预览条" OffContent="预览条"
-                              Toggled="StripToggle_Toggled" Margin="-8,0,0,-6"
-                              Foreground="#F3F1EA" />
-                <!-- 必须虚拟化：大相册（9000+ 张）全量生成容器会直接把进程干崩 -->
-                <ListView x:Name="Strip" SelectionMode="None"
-                          ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollMode="Disabled"
-                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Hidden">
+        <!-- 底部预览横条（顶栏按钮开关） -->
+        <Border Grid.Row="2" x:Name="StripHost" Background="#33000000" Padding="10,8">
+            <!-- 必须虚拟化：大相册（9000+ 张）全量生成容器会直接把进程干崩 -->
+            <ListView x:Name="Strip" SelectionMode="None"
+                      ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollMode="Disabled"
+                      ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Hidden">
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
                             <ItemsStackPanel Orientation="Horizontal" />
@@ -90,8 +105,7 @@
                             </Button>
                         </DataTemplate>
                     </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel>
+            </ListView>
         </Border>
     </Grid>
 </Window>

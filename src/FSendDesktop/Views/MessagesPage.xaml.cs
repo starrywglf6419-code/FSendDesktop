@@ -174,7 +174,7 @@ public sealed partial class MessagesPage : Page
         var meta = new TextBlock
         {
             Text = (fromPc ? "我" : "手机") + " · " + (m.FormattedDate ?? "")
-                   + (m.Type == 1 ? (m.UploadFinished == false ? " · 传输中" : " · 已完成") : ""),
+                   + (m.Type == 1 ? (m.UploadFinished == false ? " · 传输中" : fromPc ? " · 已发送" : " · 已完成") : ""),
             FontSize = 11,
             Opacity = 0.6
         };
@@ -321,20 +321,25 @@ public sealed partial class MessagesPage : Page
             {
                 var streamRef = await content.GetBitmapAsync();
                 var tmp = Path.Combine(Path.GetTempPath(), $"fsend_paste_{DateTime.Now:HHmmssfff}.png");
-                using var src = await streamRef.OpenReadAsync();
-                using var fs = File.Create(tmp);
-                // 截图工具的位图流 Size 常为 0，不能按 src.Size 一次读——分块 Partial 读到流尽
-                using var reader = new DataReader(src);
-                reader.InputStreamOptions = InputStreamOptions.Partial;
-                var buf = new byte[64 * 1024];
-                uint loaded;
-                while ((loaded = await reader.LoadAsync((uint)buf.Length)) > 0)
+                // 写完立即关闭句柄再发送：杀软扫描新文件时会短暂锁定，长持句柄会撞 "being used by another process"
+                long written;
+                using (var src = await streamRef.OpenReadAsync())
+                using (var fs = File.Create(tmp))
                 {
-                    var chunk = new byte[loaded];
-                    reader.ReadBytes(chunk);
-                    await fs.WriteAsync(chunk, 0, (int)loaded);
+                    // 截图工具的位图流 Size 常为 0，不能按 src.Size 一次读——分块 Partial 读到流尽
+                    using var reader = new DataReader(src);
+                    reader.InputStreamOptions = InputStreamOptions.Partial;
+                    var buf = new byte[64 * 1024];
+                    uint loaded;
+                    while ((loaded = await reader.LoadAsync((uint)buf.Length)) > 0)
+                    {
+                        var chunk = new byte[loaded];
+                        reader.ReadBytes(chunk);
+                        await fs.WriteAsync(chunk, 0, (int)loaded);
+                    }
+                    written = fs.Length;
                 }
-                if (fs.Length == 0)
+                if (written == 0)
                 {
                     AddSystemRow("剪贴板里没有可用的图像数据");
                     return;
@@ -411,6 +416,7 @@ public sealed partial class MessagesPage : Page
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 300,
+            Width = 880,   // ContentDialog 的 MaxWidth 资源对内容不生效，直接钉宽
             MaxLength = 4000,
             PlaceholderText = "输入消息…（Enter 换行，Ctrl+Enter 发送）"
         };
