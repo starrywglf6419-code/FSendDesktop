@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
@@ -12,6 +13,7 @@ namespace FSendDesktop.Views;
 public sealed partial class AlbumsPage : Page
 {
     public ObservableCollection<AlbumEntry> Albums { get; } = new();
+    public ObservableCollection<FileEntry> AlbumPhotos { get; } = new();
 
     private AlbumEntry? _current;
     private readonly SemaphoreSlim _thumbGate = new(4);
@@ -23,6 +25,7 @@ public sealed partial class AlbumsPage : Page
     {
         InitializeComponent();
         AlbumGrid.ItemsSource = Albums;
+        PhotoGrid.ItemsSource = AlbumPhotos;
         Loaded += async (_, _) => await LoadAsync();
     }
 
@@ -99,26 +102,98 @@ public sealed partial class AlbumsPage : Page
     private void AlbumGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         => DeleteButton.IsEnabled = AlbumGrid.SelectedItems.Count > 0;
 
-    /// <summary>单击相册 → 浏览内容（图库视图 + 可预览下载）。</summary>
+    /// <summary>单击相册 → 进入相册内容（图片网格），点照片才开查看器。</summary>
     private async void AlbumGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not AlbumEntry entry || Session is null) return;
         _current = entry;
+        AlbumGrid.Visibility = Visibility.Collapsed;
+        NewAlbumButton.Visibility = Visibility.Collapsed;
+        DeleteButton.Visibility = Visibility.Collapsed;
+        AlbumContent.Visibility = Visibility.Visible;
+        AlbumTitle.Text = entry.DisplayName;
+        AlbumCountText.Text = "";
+        AlbumPhotos.Clear();
+        ContentRing.IsActive = true;
         try
         {
             var photos = await Session.Client.ListAlbumPhotosAsync(entry.Path);
             var list = (photos?.Children ?? new()).Where(c => !c.IsFolder).ToList();
-            if (list.Count == 0)
-            {
-                await Info("空相册", "这个相册里没有照片");
-                return;
-            }
-            await MediaViewerWindow.LaunchAsync(Session, list, list[0]);
+            AlbumCountText.Text = $"{list.Count} 项";
+            foreach (var p in list) AlbumPhotos.Add(p);
         }
         catch (Exception ex)
         {
+            Log.Write("Albums.Content", ex.Message);
             await Info("打开相册失败", ex.Message);
         }
+        finally
+        {
+            ContentRing.IsActive = false;
+        }
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        AlbumContent.Visibility = Visibility.Collapsed;
+        AlbumPhotos.Clear();
+        AlbumGrid.Visibility = Visibility.Visible;
+        NewAlbumButton.Visibility = Visibility.Visible;
+        DeleteButton.Visibility = Visibility.Visible;
+        _current = null;
+    }
+
+    /// <summary>点照片/视频 → 查看器（预览条懒加载前后媒体）。</summary>
+    private async void PhotoGrid_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not FileEntry entry || Session is null) return;
+        var mediaList = AlbumPhotos.Where(c => FileIcons.IsMedia(c.Name)).ToList();
+        if (!mediaList.Any(m => m.AbsolutePath == entry.AbsolutePath))
+            mediaList.Add(entry);
+        await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
+    }
+
+    // ---------- 相册内容缩略图 ----------
+
+    private static bool IsVideoName(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
+
+    private void PhotoGrid_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not FileEntry entry || Session is null) return;
+        var root = FindDescendant<Grid>(args.ItemContainer);
+        var img = FindDescendant<Image>(root);
+        var badge = FindDescendant<FontIcon>(root);
+        if (img is null) return;
+        bool isVideo = IsVideoName(entry.Name);
+        if (badge is not null) badge.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        if (isVideo || !FileIcons.IsImage(entry.Name))
+        {
+            img.Tag = null;
+            img.Source = null;
+            return;
+        }
+        LoadPhotoThumb(img, entry);
+    }
+
+    private async void LoadPhotoThumb(Image img, FileEntry entry)
+    {
+        if (img.Tag as string == entry.AbsolutePath && img.Source is not null) return;
+        var baseUrl = Session!.Client.BaseUrl;
+        img.Tag = entry.AbsolutePath;
+        img.Source = null;
+        try
+        {
+            await _thumbGate.WaitAsync();
+            if (img.Tag as string != entry.AbsolutePath) return;
+            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, entry.AbsolutePath, entry.UpdateTimestamp, CancellationToken.None);
+            if (stream is null || img.Tag as string != entry.AbsolutePath) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            if (img.Tag as string == entry.AbsolutePath) img.Source = bmp;
+        }
+        catch (Exception ex) { Log.Write("Albums.Thumb", $"{entry.Name}: {ex.Message}"); }
+        finally { _thumbGate.Release(); }
     }
 
     /// <summary>相册封面缩略图：跳过视频取第一张图片。</summary>

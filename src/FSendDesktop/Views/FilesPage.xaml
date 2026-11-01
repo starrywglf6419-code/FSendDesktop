@@ -63,7 +63,8 @@
         <Grid Grid.Column="1" RowSpacing="10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <!-- 行高固定：压缩按钮文字会改变内容高度，Auto 行会引发 SizeChanged 震荡 → LayoutCycle -->
+                <RowDefinition Height="44" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />

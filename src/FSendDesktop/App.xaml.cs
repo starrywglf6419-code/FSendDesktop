@@ -78,6 +78,11 @@ public partial class App : Application
 
     // ---------- 托盘常驻 ----------
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern System.IntPtr LoadImage(System.IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
     private void InitTray()
     {
         try
@@ -87,15 +92,10 @@ public partial class App : Application
                 ToolTipText = "文件闪传 · 桌面客户端",
                 ContextFlyout = BuildTrayMenu()
             };
-            // H.NotifyIcon 解包 ms-appx:/// URI 会抛 FileNotFoundException → 托盘空白且无响应。
-            // 把 ICO 落成真实文件路径再交给它。
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FSendDesktop");
-            Directory.CreateDirectory(dir);
-            var src = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-            var dst = Path.Combine(dir, "tray.ico");
-            File.Copy(src, dst, overwrite: true);
-            _tray.IconSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(dst));
+            // H.NotifyIcon 的 ImageSource→ICO 转换在 MSIX 下取不到包内文件（GetFileFromApplicationUriAsync
+            // 只认被 PRI 索引的资源，本打包方式不索引 Assets）。改为 Win32 LoadImage 拿 HICON 直接喂底层。
+            _tray.ForceCreate();
+            SetTrayIconFromFile();
 
             // 单击托盘 = 呼出主窗口
             _tray.LeftClickCommand = new DelegateCommand(_ =>
@@ -105,12 +105,48 @@ public partial class App : Application
                 w.AppWindow.Show();
             });
 
-            _tray.ForceCreate();
-            Log.Write("Tray", $"初始化完成 icon={dst}");
+            Log.Write("Tray", "初始化完成（Win32 HICON 注入）");
         }
         catch (Exception ex)
         {
             Log.Write("Tray", "初始化失败: " + ex);
+        }
+    }
+
+    /// <summary>把包内 PNG 现做成 ICO（PNG-in-ICO 容器）落到本地，再以系统小图标尺寸加载注入托盘。</summary>
+    private static void SetTrayIconFromFile()
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FSendDesktop");
+            Directory.CreateDirectory(dir);
+            var dst = System.IO.Path.Combine(dir, "tray.ico");
+            var src = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon256.png");
+            if (!File.Exists(src))
+                src = System.IO.Path.Combine(global::Windows.ApplicationModel.Package.Current.InstalledPath, "Assets", "AppIcon256.png");
+            var png = File.ReadAllBytes(src);
+            using var ms = new System.IO.MemoryStream();
+            ms.Write(new byte[] { 0, 0, 1, 0, 1, 0 });                       // ICONDIR: 1 个图标
+            ms.Write(new byte[] { 0, 0, 0, 0, 1, 0, 32, 0 });                // 目录项: 256×256, 32bpp
+            ms.Write(BitConverter.GetBytes(png.Length));
+            ms.Write(BitConverter.GetBytes(22));
+            ms.Write(png);
+            File.WriteAllBytes(dst, ms.ToArray());
+
+            var small = GetSystemMetrics(49);   // SM_CXSMICON
+            var hIcon = LoadImage(System.IntPtr.Zero, dst, 1, small, small, 0x10);   // IMAGE_ICON, LR_LOADFROMFILE
+            if (hIcon == System.IntPtr.Zero)
+            {
+                Log.Write("Tray", "LoadImage 失败 err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+                return;
+            }
+            _tray!.TrayIcon.UpdateIcon(hIcon);
+            Log.Write("Tray", $"图标已注入 {dst}");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Tray", "注入失败: " + ex.Message);
         }
     }
 
@@ -172,13 +208,30 @@ public partial class App : Application
         return MainWindow!;
     }
 
-    /// <summary>托盘菜单需要刷新时调用（设备连接/断开后）。</summary>
+    /// <summary>托盘菜单需要刷新时调用（设备连接/断开后）。
+    /// 注意：H.NotifyIcon 全局监听 ContextFlyout 变更，赋 null 会在异步回调里抛
+    /// ArgumentNullException('element') 并杀掉后续 async 流程 —— 只能原地换 Items。</summary>
     public static void RefreshTrayMenu()
     {
         if (_tray is { } tray)
         {
-            tray.ContextFlyout = null;
-            tray.ContextFlyout = ((App)Current).BuildTrayMenu();
+            try
+            {
+                var menu = ((App)Current).BuildTrayMenu();
+                if (tray.ContextFlyout is MenuFlyout existing)
+                {
+                    existing.Items.Clear();
+                    foreach (var item in menu.Items) existing.Items.Add(item);
+                }
+                else
+                {
+                    tray.ContextFlyout = menu;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Tray", "刷新菜单失败: " + ex);
+            }
         }
     }
 }

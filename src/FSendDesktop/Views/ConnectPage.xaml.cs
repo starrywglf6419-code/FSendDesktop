@@ -353,6 +353,7 @@ public sealed partial class ConnectPage : Page
         }
         catch (Exception ex)
         {
+            Log.Write("Connect", ex.ToString());
             StatusText.Text = "连接失败：" + ex.Message;
         }
         finally

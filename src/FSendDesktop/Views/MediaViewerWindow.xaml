@@ -14,8 +14,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 顶栏 -->
-        <Grid Padding="16,10" Background="#22000000">
+        <!-- 顶栏（兼任自定义标题栏拖拽区，右侧留出系统按钮） -->
+        <Grid x:Name="TopBar" Padding="16,10,176,10" Background="#22000000">
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock x:Name="TitleText" Text="" Foreground="#F3F1EA" VerticalAlignment="Center" />
                 <TextBlock x:Name="CountText" Text="" Foreground="#928F86" VerticalAlignment="Center" FontSize="12" />
@@ -43,7 +43,8 @@
             <ScrollViewer x:Name="ImageHost" ZoomMode="Enabled" MinZoomFactor="1" MaxZoomFactor="8"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           Background="Transparent">
-                <Image x:Name="ImageCtrl" Stretch="Uniform" MaxWidth="2000" />
+                <!-- 尺寸由 SizeChanged 钉到视口，保证默认适应窗口（ScrollViewer 会给内容无限空间，必须显式约束） -->
+                <Image x:Name="ImageCtrl" Stretch="Uniform" />
             </ScrollViewer>
             <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True"
                                 AutoPlay="True" Visibility="Collapsed" />
@@ -67,29 +68,29 @@
                 <ToggleSwitch x:Name="StripToggle" OnContent="预览条" OffContent="预览条"
                               Toggled="StripToggle_Toggled" Margin="-8,0,0,-6"
                               Foreground="#F3F1EA" />
-                <ScrollViewer HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
-                              HorizontalScrollBarVisibility="Hidden" x:Name="StripHost">
-                    <ItemsControl x:Name="Strip">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" Spacing="6" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="local:FileEntry"
-                                          xmlns:local="using:FSendDesktop.Models">
-                                <Button Click="StripItem_Click" Padding="0" Tag="{x:Bind AbsolutePath}">
-                                    <Border Width="72" Height="72" CornerRadius="6"
-                                            BorderThickness="2" BorderBrush="Transparent"
-                                            Background="#33000000">
-                                        <Image DataContextChanged="StripThumb_DataContextChanged"
-                                               Tag="{x:Bind AbsolutePath}" Stretch="UniformToFill" />
-                                    </Border>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <!-- 必须虚拟化：大相册（9000+ 张）全量生成容器会直接把进程干崩 -->
+                <ListView x:Name="Strip" SelectionMode="None"
+                          ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.VerticalScrollMode="Disabled"
+                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Hidden">
+                    <ListView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsStackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ListView.ItemsPanel>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:FileEntry"
+                                      xmlns:local="using:FSendDesktop.Models">
+                            <Button Click="StripItem_Click" Padding="0" Margin="0,0,6,0" Tag="{x:Bind AbsolutePath}">
+                                <Border Width="72" Height="72" CornerRadius="6"
+                                        BorderThickness="2" BorderBrush="Transparent"
+                                        Background="#33000000">
+                                    <Image DataContextChanged="StripThumb_DataContextChanged"
+                                           Tag="{x:Bind AbsolutePath}" Stretch="UniformToFill" />
+                                </Border>
+                            </Button>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
             </StackPanel>
         </Border>
     </Grid>

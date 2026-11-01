@@ -112,7 +112,8 @@ public sealed partial class FilesPage : Page
     // ---------- 工具栏自适应：宽度不足时从右到左收起文字、保留图标；按钮本身永不隐藏 ----------
 
     private bool _compressing;
-    private void ActionBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateToolbarCompression();
+    private void ActionBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateToolbarCompression);
 
     private void UpdateToolbarCompression()
     {
@@ -122,7 +123,8 @@ public sealed partial class FilesPage : Page
         _compressing = true;
         try
         {
-            // 有名字的文字块（右→左收起的顺序），全部按钮先恢复完整状态
+            // 延迟到布局事件外执行，UpdateLayout 后 ActualWidth 才是新鲜值；
+            // 全部按钮先恢复完整状态，再按右→左顺序收文字（图标保留、按钮永不隐藏）
             TextBlock[] texts = { PasteText, CutText, CopyText, RenameText, DeleteText, DownloadText, NewFolderText, UploadText };
             foreach (var t in texts) t.Visibility = Visibility.Visible;
             ActionBarPanel.UpdateLayout();

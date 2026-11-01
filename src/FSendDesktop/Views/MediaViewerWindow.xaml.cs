@@ -29,11 +29,36 @@ public sealed partial class MediaViewerWindow : Window
         var size = new Windows.Graphics.SizeInt32(1100, 800);
         AppWindow.Resize(size);
         AppWindow.SetIcon("Assets/AppIcon.ico");
+
+        // 无 win32 额头：顶栏兼任标题栏拖拽区，右侧留系统按钮
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TopBar);
+        AppWindow.TitleBar.ButtonForegroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 243, 241, 234);
+        AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 28, 27, 25);
+        AppWindow.TitleBar.ButtonHoverBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 60, 58, 54);
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 28, 27, 25);
+
+        // 照片默认适应窗口：把 Image 尺寸钉到视口（ScrollViewer 会给内容无限空间）
+        ImageHost.SizeChanged += (_, _) => FitImageToHost();
+
         Strip.ItemsSource = _items;
         StripToggle.Toggled += StripToggle_Toggled;
         StripToggle.IsOn = true;   // 预览条默认展开（XAML 里设会触发解析期崩溃）
         Activated += (_, _) => ApplyCurrent();
         ShowCurrent();
+    }
+
+    /// <summary>把图片显示区钉到 ScrollViewer 视口大小（zoom 从这里起算），实现默认适应窗口。</summary>
+    private void FitImageToHost()
+    {
+        var w = ImageHost.ViewportWidth;
+        var h = ImageHost.ViewportHeight;
+        if (w <= 0 || h <= 0) return;
+        if (Math.Abs(ImageCtrl.Width - w) > 1 || Math.Abs(ImageCtrl.Height - h) > 1)
+        {
+            ImageCtrl.Width = w;
+            ImageCtrl.Height = h;
+        }
     }
 
     private static bool IsVideo(FileEntry e) =>
@@ -79,7 +104,10 @@ public sealed partial class MediaViewerWindow : Window
             var bmp = new BitmapImage();
             await bmp.SetSourceAsync(stream);
             if (_items[_index].AbsolutePath == e.AbsolutePath)
+            {
                 ImageCtrl.Source = bmp;
+                FitImageToHost();
+            }
         }
         catch { }
     }
@@ -109,8 +137,8 @@ public sealed partial class MediaViewerWindow : Window
 
     private void StripToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (StripHost is null) return;   // 解析期可能提前触发
-        StripHost.Visibility = StripToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        if (Strip is null) return;   // 解析期可能提前触发
+        Strip.Visibility = StripToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void StripItem_Click(object sender, RoutedEventArgs e)
@@ -142,8 +170,26 @@ public sealed partial class MediaViewerWindow : Window
 
     private void HighlightStrip()
     {
-        // 简单滚动到当前项：按 78px 估算偏移
-        try { StripHost.ChangeView(Math.Max(0, _index * 78 - 300), null, null, true); } catch { }
+        // 滚动虚拟化面板到当前项
+        try
+        {
+            var sv = FindDescendant<ScrollViewer>(Strip);
+            sv?.ChangeView(Math.Max(0, _index * 78 - 300), null, null, true);
+        }
+        catch { }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            var deep = FindDescendant<T>(child);
+            if (deep is not null) return deep;
+        }
+        return null;
     }
 
     public static async Task LaunchAsync(DeviceSession session, List<FileEntry> items, FileEntry current)
