@@ -1,4 +1,4 @@
-using FSendDesktop.Infrastructure;
+﻿using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
 using Microsoft.UI.Xaml;
@@ -42,7 +42,6 @@ public sealed partial class MediaViewerWindow : Window
         MediaHost.SizeChanged += (_, _) => FitImageToHost();
 
         Strip.ItemsSource = _items;
-        StripToggle.IsChecked = true;
         Activated += (_, _) => FitImageToHost();   // 激活时补一次布局
         ShowCurrent();
     }
@@ -150,6 +149,12 @@ public sealed partial class MediaViewerWindow : Window
         ImageHost.ChangeView(offsetX, offsetY, (float)zoom, true);
     }
 
+    private void ZoomSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_sliderSyncing) return;
+        ImageHost.ChangeView(null, null, (float)e.NewValue, false);
+    }
+
     private void ZoomIn_Click(object sender, RoutedEventArgs e)
         => ImageHost.ChangeView(null, null, Math.Min(8, ImageHost.ZoomFactor * 1.25f), false);
     private void ZoomOut_Click(object sender, RoutedEventArgs e)
@@ -161,11 +166,7 @@ public sealed partial class MediaViewerWindow : Window
         ImageHost.ChangeView(0, 0, 1, false);
     }
 
-    private void ZoomSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-    {
-        if (_sliderSyncing) return;
-        ImageHost.ChangeView(null, null, (float)e.NewValue, false);
-    }
+
 
     private void SyncZoomSlider()
     {
@@ -237,7 +238,7 @@ public sealed partial class MediaViewerWindow : Window
 
     private void StripToggle_Click(object sender, RoutedEventArgs e)
     {
-        StripHost.Visibility = StripToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        StripHost.Visibility = StripHost.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void StripItem_Click(object sender, RoutedEventArgs e)
@@ -293,8 +294,18 @@ public sealed partial class MediaViewerWindow : Window
 
     public static async Task LaunchAsync(DeviceSession session, List<FileEntry> items, FileEntry current)
     {
-        var w = new MediaViewerWindow(session, items, current);
-        w.Activate();
+        try
+        {
+            Log.Write("Viewer", $"创建查看器：{items.Count} 项，当前 {current.Name}");
+            var w = new MediaViewerWindow(session, items, current);
+            w.Activate();
+            Log.Write("Viewer", "查看器已激活");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Viewer", $"创建失败: hr=0x{ex.HResult:x8} {ex.Message}");
+            throw;
+        }
         await Task.CompletedTask;
     }
 }

@@ -315,8 +315,14 @@ public sealed partial class GalleryPage : Page
 
     private async void PhotoGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not FileEntry entry || Session is null) return;
+        Log.Write("Gallery.Click", $"ItemClick 触发：{e.ClickedItem?.GetType().Name ?? "null"}");
+        if (e.ClickedItem is not FileEntry entry || Session is null)
+        {
+            Log.Write("Gallery.Click", $"无有效 entry（Session null={Session is null}）");
+            return;
+        }
         var mediaList = _flat.Where(c => FileIcons.IsMedia(c.Name)).ToList();
+        Log.Write("Gallery.Click", $"开查看器：{entry.Name}（媒体 {mediaList.Count}）");
         await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
     }
 

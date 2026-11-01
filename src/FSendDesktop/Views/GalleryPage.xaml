@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="FSendDesktop.Views.GalleryPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -68,7 +68,7 @@
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="local:FileEntry"
                                   xmlns:local="using:FSendDesktop.Models">
-                        <Border Width="128" Height="128" CornerRadius="{StaticResource TileRadius}"
+                        <Border AutomationProperties.Name="{x:Bind Name}" Width="128" Height="128" CornerRadius="{StaticResource TileRadius}"
                                 Background="{ThemeResource AppSurfaceBrush}"
                                 BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                             <Grid>

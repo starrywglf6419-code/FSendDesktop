@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Window
     x:Class="FSendDesktop.Views.MediaViewerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -21,23 +21,21 @@
                 <TextBlock x:Name="CountText" Text="" Foreground="#928F86" VerticalAlignment="Center" FontSize="12" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                <ToggleButton x:Name="StripToggle" Click="StripToggle_Click" Background="Transparent"
+                <Button x:Name="StripToggle" Click="StripToggle_Click" Background="Transparent"
                               ToolTipService.ToolTip="预览条">
                     <FontIcon Glyph="&#xE7F4;" FontSize="14" Foreground="#F3F1EA" />
-                </ToggleButton>
+                </Button>
                 <Button Background="Transparent" ToolTipService.ToolTip="缩放">
                     <FontIcon Glyph="&#xE8A3;" FontSize="14" Foreground="#F3F1EA" />
                     <Button.Flyout>
                         <Flyout Placement="Bottom">
                             <StackPanel Orientation="Horizontal" Spacing="8" Padding="4">
-                                <Button Click="ZoomOut_Click" Background="Transparent" Padding="6,2"
-                                        ToolTipService.ToolTip="缩小（-）">
+                                <Button Click="ZoomOut_Click" Background="Transparent" Padding="6,2">
                                     <FontIcon Glyph="&#xE71F;" FontSize="14" />
                                 </Button>
-                                <Slider x:Name="ZoomSlider" Width="160" Minimum="1" Maximum="8" StepFrequency="0.1"
-                                        ValueChanged="ZoomSlider_ValueChanged" />
-                                <Button Click="ZoomIn_Click" Background="Transparent" Padding="6,2"
-                                        ToolTipService.ToolTip="放大（+）">
+                                <Slider x:Name="ZoomSlider" Width="160" Minimum="1" Maximum="8" StepFrequency="0.1" />
+                                <!-- ValueChanged 不能写在 XAML：Flyout 内 Slider 的事件挂接触发 XamlCompiler 运行时崩溃（hr=0x802B000A），改代码挂接 -->
+                                <Button Click="ZoomIn_Click" Background="Transparent" Padding="6,2">
                                     <FontIcon Glyph="&#xE8A3;" FontSize="14" />
                                 </Button>
                             </StackPanel>
