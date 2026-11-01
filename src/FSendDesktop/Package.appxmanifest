@@ -7,7 +7,7 @@
   <Identity
     Name="FSendDesktop"
     Publisher="CN=Xiaofeng"
-    Version="1.2.0.0" />
+    Version="1.2.3.0" />
 
   <Properties>
     <DisplayName>文件闪传</DisplayName>

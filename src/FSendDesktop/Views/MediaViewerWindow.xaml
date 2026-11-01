@@ -58,7 +58,7 @@
         </Grid>
 
         <!-- 内容（外层容器尺寸与内容无关，用它钉 Image 尺寸才可靠） -->
-        <Grid Grid.Row="1" x:Name="MediaHost">
+        <Grid Grid.Row="1" x:Name="MediaHost" PointerWheelChanged="ImageHost_PointerWheelChanged">
             <ScrollViewer x:Name="ImageHost" ZoomMode="Enabled" MinZoomFactor="1" MaxZoomFactor="8"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           Background="Transparent" PointerWheelChanged="ImageHost_PointerWheelChanged">

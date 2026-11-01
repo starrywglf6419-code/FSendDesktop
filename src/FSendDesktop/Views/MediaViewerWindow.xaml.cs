@@ -39,25 +39,66 @@ public sealed partial class MediaViewerWindow : Window
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.ColorHelper.FromArgb(255, 28, 27, 25);
 
         // 照片默认适应窗口：把 Image 尺寸钉到外层容器（ScrollViewer 会给内容无限空间）
-        MediaHost.SizeChanged += (_, _) => FitImageToHost();
+        MediaHost.SizeChanged += (_, _) => FitImageDeferred();
+        // 滚轮缩放：ScrollViewer 会把滚轮标记为已处理，必须 AddHandler(handledEventsToo) 才收得到
+        MediaHost.AddHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(ImageHost_PointerWheelChanged), true);
+        // 键盘 ←/→ 切图
+        foreach (var (key, delta) in new[] { (Windows.System.VirtualKey.Left, -1), (Windows.System.VirtualKey.Right, 1) })
+        {
+            var acc = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key };
+            acc.Invoked += (_, _) => _ = StepAsync(delta);
+            MediaHost.KeyboardAccelerators.Add(acc);
+        }
 
         Strip.ItemsSource = _items;
-        Activated += (_, _) => FitImageToHost();   // 激活时补一次布局
+        Activated += (_, _) => FitImageDeferred();   // 激活时补一次
         ShowCurrent();
     }
 
     /// <summary>把图片显示区钉到外层容器大小（zoom 从这里起算），实现默认适应窗口。</summary>
+    private int _fitRetries;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _fitTimer;
+
     private void FitImageToHost()
     {
-        var w = MediaHost.ActualWidth;
-        var h = MediaHost.ActualHeight;
-        if (w <= 0 || h <= 0) return;
+        // 首选容器实际尺寸；若布局树未就绪（读出 0），用窗口物理尺寸按 DPI 换算兜底
+        double w = MediaHost.ActualWidth, h = MediaHost.ActualHeight;
+        if (w <= 0 || h <= 0)
+        {
+            var scale = Content.XamlRoot?.RasterizationScale ?? 1.0;
+            if (scale <= 0) scale = 1.0;
+            w = AppWindow.Size.Width / scale;
+            h = AppWindow.Size.Height / scale
+                - (TopBar.ActualHeight > 0 ? TopBar.ActualHeight : 42)
+                - (StripHost.ActualHeight > 0 ? StripHost.ActualHeight : 130);
+        }
+        if (w <= 50 || h <= 50)
+        {
+            // 仍未就绪：50ms 定时重试（连发队列会在同一布局帧内耗尽，必须留间隔）
+            if (_fitRetries++ < 40)
+            {
+                _fitTimer?.Stop();
+                _fitTimer = DispatcherQueue.CreateTimer();
+                _fitTimer.Interval = TimeSpan.FromMilliseconds(50);
+                _fitTimer.IsRepeating = false;
+                _fitTimer.Tick += (_, _) => FitImageToHost();
+                _fitTimer.Start();
+            }
+            return;
+        }
+        _fitRetries = 0;
         if (Math.Abs(ImageCtrl.Width - w) > 1 || Math.Abs(ImageCtrl.Height - h) > 1)
         {
             ImageCtrl.Width = w;
             ImageCtrl.Height = h;
+            Infrastructure.Log.Write("Viewer.Fit", $"钉尺寸 {w:0}x{h:0}");
         }
     }
+
+    /// <summary>延迟到当前布局完成后执行（构造期 ActualWidth 尚未就绪）。普通优先级——低优先级会被后台缩略图加载饿死。</summary>
+    private void FitImageDeferred()
+        => DispatcherQueue.TryEnqueue(FitImageToHost);
 
     private static bool IsVideo(FileEntry e) =>
         Path.GetExtension(e.Name).ToLowerInvariant() is ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v";
@@ -87,7 +128,8 @@ public sealed partial class MediaViewerWindow : Window
         else
         {
             ImageHost.Visibility = Visibility.Visible;
-            FitImageToHost();   // 布局稳定后立即钉尺寸
+            FitImageToHost();
+            FitImageDeferred();   // 布局完成后再强制钉一次
             LoadImageAsync(e);
         }
 
@@ -106,6 +148,7 @@ public sealed partial class MediaViewerWindow : Window
             {
                 ImageCtrl.Source = bmp;
                 FitImageToHost();
+                FitImageDeferred();   // 图片就位后再钉一次
             }
         }
         catch { }
