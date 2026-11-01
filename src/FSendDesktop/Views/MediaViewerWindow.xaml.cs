@@ -31,6 +31,7 @@ public sealed partial class MediaViewerWindow : Window
         AppWindow.SetIcon("Assets/AppIcon.ico");
         Strip.ItemsSource = _items;
         StripToggle.Toggled += StripToggle_Toggled;
+        StripToggle.IsOn = true;   // 预览条默认展开（XAML 里设会触发解析期崩溃）
         Activated += (_, _) => ApplyCurrent();
         ShowCurrent();
     }
@@ -108,6 +109,7 @@ public sealed partial class MediaViewerWindow : Window
 
     private void StripToggle_Toggled(object sender, RoutedEventArgs e)
     {
+        if (StripHost is null) return;   // 解析期可能提前触发
         StripHost.Visibility = StripToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
     }
 

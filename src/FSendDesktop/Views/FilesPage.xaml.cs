@@ -109,50 +109,33 @@ public sealed partial class FilesPage : Page
         }
     }
 
-    // ---------- 工具栏自适应：宽度不足时从右到左收起按钮文字，保留图标 ----------
+    // ---------- 工具栏自适应：宽度不足时从右到左收起文字、保留图标；按钮本身永不隐藏 ----------
 
+    private bool _compressing;
     private void ActionBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateToolbarCompression();
-    private void ActionBar_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => UpdateToolbarCompression();
 
     private void UpdateToolbarCompression()
     {
+        if (_compressing) return;
         var viewport = ActionBarScroll.ViewportWidth;
         if (viewport <= 0) return;
-
-        var buttons = ActionBarPanel.Children.OfType<Button>().ToList();
-        // 每个按钮的文字 TextBlock（有文字的才参与压缩），按从右到左顺序
-        var textBlocks = buttons.Select(b => FindTextChild(b)).Where(t => t is not null).Cast<TextBlock>().ToList();
-
-        void SetAll(bool visible) { foreach (var t in textBlocks) t.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; }
-
-        SetAll(true);
-        ActionBarPanel.UpdateLayout();
-        var overflow = ActionBarPanel.ActualWidth > viewport + 1;
-        if (!overflow) return;
-
-        foreach (var t in textBlocks.AsEnumerable().Reverse())
+        _compressing = true;
+        try
         {
-            t.Visibility = Visibility.Collapsed;
+            // 有名字的文字块（右→左收起的顺序），全部按钮先恢复完整状态
+            TextBlock[] texts = { PasteText, CutText, CopyText, RenameText, DeleteText, DownloadText, NewFolderText, UploadText };
+            foreach (var t in texts) t.Visibility = Visibility.Visible;
             ActionBarPanel.UpdateLayout();
-            if (ActionBarPanel.ActualWidth <= viewport + 1) return;
-        }
-    }
 
-    private static TextBlock? FindTextChild(FrameworkElement parent)
-    {
-        if (parent is TextBlock tb) return tb;
-        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
-        for (int i = 0; i < count; i++)
-        {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
-            if (child is FrameworkElement fe)
+            foreach (var t in texts)
             {
-                if (fe is TextBlock hit) return hit;
-                var deep = FindTextChild(fe);
-                if (deep is not null) return deep;
+                if (ActionBarPanel.ActualWidth <= viewport + 1) return;
+                t.Visibility = Visibility.Collapsed;   // 只收文字，图标保留
+                ActionBarPanel.UpdateLayout();
             }
+            // 全部收起仍放不下 → 交给横向滚动，绝不隐藏按钮
         }
-        return null;
+        finally { _compressing = false; }
     }
 
     // ---------- 导航与加载 ----------

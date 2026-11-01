@@ -6,6 +6,7 @@ using FSendDesktop.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.System;
 
 namespace FSendDesktop.Views;
@@ -14,6 +15,7 @@ public sealed partial class ConnectPage : Page
 {
     public ObservableCollection<DeviceCardVM> Devices { get; } = new();
     public ObservableCollection<DeviceCardVM> Favorites { get; } = new();
+    public ObservableCollection<DeviceCardVM> HistoryItems { get; } = new();
 
     private bool _busy;
     private bool _connecting;
@@ -26,6 +28,8 @@ public sealed partial class ConnectPage : Page
         InitializeComponent();
         DeviceGrid.ItemsSource = Devices;
         FavoriteGrid.ItemsSource = Favorites;
+        HistoryGrid.ItemsSource = HistoryItems;
+        HistoryGrid.ItemTemplate = DeviceGrid.ItemTemplate;   // 复用模板，避免第三个 x:Bind 模板
         Loaded += async (_, _) =>
         {
             UpdateConnectedCard();
@@ -75,67 +79,60 @@ public sealed partial class ConnectPage : Page
         StatusText.Text = "已断开连接，选择设备重新连接";
     }
 
+    // ---------- 发现流程：缓存先行上屏 → 后台探测逐卡刷新 → 局域网补漏 ----------
+
     private async Task RefreshAsync(bool withLanScan)
     {
         if (_busy) return;
         _busy = true;
         RescanButton.IsEnabled = false;
-        ScanRing.IsActive = withLanScan;
-        StatusText.Text = "正在查询云端设备列表…";
         try
         {
+            // 阶段一：历史 + 云端立即上屏（用上次在线状态排位），不等探测
+            StatusText.Text = "正在查询云端设备列表…";
             var candidates = new List<DeviceCandidate>();
-
-            // 历史
             foreach (var h in AppSettings.LoadHistory())
                 candidates.Add(new DeviceCandidate { Name = h.Name, ConnectUrl = h.ConnectUrl, Source = "history", DeviceId = h.DeviceId, AppVersion = h.AppVersion });
-
-            // 云端（与官网同源）
             candidates.AddRange(await DeviceDiscoveryService.GetCloudDevicesAsync());
-            StatusText.Text = withLanScan ? "正在扫描局域网 2333 端口…" : $"已发现 {candidates.Count} 台设备";
 
-            if (withLanScan)
-            {
-                var lan = await DeviceDiscoveryService.ScanLanAsync(new Progress<int>(n =>
-                    StatusText.Text = $"正在扫描局域网… {n}"));
-                candidates.AddRange(lan);
-            }
-
-            // 去重 + 过滤忽略
-            var dedup = candidates
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var initial = candidates
                 .Where(d => UrlGuard.IsAllowedDeviceUrl(d.ConnectUrl, out _))
-                .GroupBy(d => d.ConnectUrl, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.First())
                 .Where(d => !AppSettings.IsIgnored(d.ConnectUrl))
+                .Where(d => seen.Add(d.ConnectUrl))
+                .Select(NewCard)
                 .ToList();
 
-            // 先探测实时状态再填充 UI（x:Bind 一次性绑定初值即最终值）
-            StatusText.Text = $"正在检测 {dedup.Count} 台设备的连接状态…";
-            var cards = dedup.Select(d => new DeviceCardVM(d) { IsFavorite = AppSettings.IsFavorite(d.ConnectUrl) }).ToList();
-            using var gate = new System.Threading.SemaphoreSlim(12);
-            await Task.WhenAll(cards.Select(async card =>
+            foreach (var card in initial) AddToSection(card);
+            UpdateHostsVisibility();
+            StatusText.Text = "正在检测设备状态…";
+
+            // 阶段二：并行探测，逐卡刷新（探测完在线留设备区，掉线挪历史连接）
+            await ProbeCardsAsync(initial);
+
+            // 阶段三：局域网扫描（仅手动刷新），补漏新设备
+            if (withLanScan)
             {
-                await gate.WaitAsync();
-                try
+                StatusText.Text = "正在扫描局域网…";
+                var lan = await DeviceDiscoveryService.ScanLanAsync(new Progress<int>(n =>
+                    StatusText.Text = $"正在扫描局域网… {n}"));
+                var fresh = new List<DeviceCardVM>();
+                foreach (var d in lan)
                 {
-                    var info = await DeviceDiscoveryService.ProbeAsync(card.Device.ConnectUrl);
-                    card.Online = info is not null;
+                    if (!UrlGuard.IsAllowedDeviceUrl(d.ConnectUrl, out _)) continue;
+                    if (AppSettings.IsIgnored(d.ConnectUrl)) continue;
+                    if (seen.Add(d.ConnectUrl) is false && initial.Any(c => c.Device.ConnectUrl.Equals(d.ConnectUrl, StringComparison.OrdinalIgnoreCase))) continue;
+                    var card = NewCard(d);
+                    fresh.Add(card);
+                    AddToSection(card);
                 }
-                finally { gate.Release(); }
-            }));
-
-            Devices.Clear();
-            Favorites.Clear();
-            foreach (var card in cards.Where(c => c.IsFavorite).OrderBy(c => c.Online ? 0 : 1)) Favorites.Add(card);
-            foreach (var card in cards.Where(c => !c.IsFavorite)) Devices.Add(card);
-            FavoriteHost.Visibility = Favorites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-            StatusText.Text = cards.Count switch
-            {
-                0 => "没找到设备 —— 确认手机已打开文件闪传且和电脑连同一个网络",
-                1 => "发现 1 台设备，点击卡片即可连接",
-                _ => $"发现 {cards.Count} 台设备，点击卡片即可连接（绿点 = 在线）"
-            };
+                UpdateHostsVisibility();
+                if (fresh.Count > 0)
+                {
+                    StatusText.Text = "正在检测新发现设备…";
+                    await ProbeCardsAsync(fresh);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -149,9 +146,59 @@ public sealed partial class ConnectPage : Page
         }
     }
 
+    private static DeviceCardVM NewCard(DeviceCandidate d) => new(d)
+    {
+        IsFavorite = AppSettings.IsFavorite(d.ConnectUrl),
+        Online = AppSettings.WasOnline(d.ConnectUrl),   // 缓存状态先行显示
+        IsChecking = true
+    };
 
+    private void AddToSection(DeviceCardVM c)
+    {
+        if (c.IsFavorite && (!c.Probed || c.Online)) Favorites.Add(c);
+        else if (!c.Probed || c.Online) Devices.Add(c);
+        else HistoryItems.Add(c);
+    }
 
+    /// <summary>探测后重新归位（掉线 → 历史连接），并落盘最近在线状态。</summary>
+    private void Place(DeviceCardVM c)
+    {
+        Favorites.Remove(c); Devices.Remove(c); HistoryItems.Remove(c);
+        AppSettings.MarkOnline(c.Device.ConnectUrl, c.Online);
+        AddToSection(c);
+        UpdateHostsVisibility();
+    }
 
+    private void UpdateHostsVisibility()
+    {
+        FavoriteHost.Visibility = Favorites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        OnlineHost.Visibility = Devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryHost.Visibility = HistoryItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task ProbeCardsAsync(List<DeviceCardVM> cards)
+    {
+        using var gate = new System.Threading.SemaphoreSlim(12);
+        await Task.WhenAll(cards.Select(async card =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                var info = await DeviceDiscoveryService.ProbeAsync(card.Device.ConnectUrl);
+                card.SetProbeResult(info is not null);
+                Place(card);
+            }
+            finally { gate.Release(); }
+        }));
+        var all = Favorites.Concat(Devices).Concat(HistoryItems).ToList();
+        var online = all.Count(c => c.Online);
+        StatusText.Text = all.Count switch
+        {
+            0 => "没找到设备 —— 确认手机已打开文件闪传且和电脑连同一个网络",
+            _ when online == 0 => $"发现 {all.Count} 台设备（均离线，已放入历史连接）",
+            _ => $"发现 {all.Count} 台设备，{online} 台在线，点击卡片即可连接"
+        };
+    }
 
     private async void Rescan_Click(object sender, RoutedEventArgs e) => await RefreshAsync(withLanScan: true);
 
@@ -160,27 +207,52 @@ public sealed partial class ConnectPage : Page
         if (e.ClickedItem is DeviceCardVM c) await ConnectAsync(c.Device);
     }
 
-    /// <summary>卡片右键：收藏 / 取消收藏 / 忽略。</summary>
+    /// <summary>卡片右键：连接 / 断开 / 收藏 / 忽略。</summary>
     private void DeviceGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         var card = EntryCardFrom(e.OriginalSource);
         if (card is null) return;
+        var url = card.Device.ConnectUrl;
+        var connectedHere = Owner?.Session?.Device.ConnectUrl.Equals(url, StringComparison.OrdinalIgnoreCase) == true;
+        var connectedWindow = App.Windows.FirstOrDefault(w =>
+            w.Session?.Device.ConnectUrl.Equals(url, StringComparison.OrdinalIgnoreCase) == true);
+
         var menu = new MenuFlyout();
-        var favText = AppSettings.IsFavorite(card.Device.ConnectUrl) ? "取消收藏" : "收藏";
+
+        var connect = new MenuFlyoutItem { Text = "连接", IsEnabled = connectedWindow is null };
+        connect.Click += async (_, _) => await ConnectAsync(card.Device);
+        menu.Items.Add(connect);
+
+        var disconnect = new MenuFlyoutItem { Text = "断开", IsEnabled = connectedWindow is not null };
+        disconnect.Click += (_, _) =>
+        {
+            connectedWindow?.SetSession(null);
+            if (connectedHere) UpdateConnectedCard();
+        };
+        menu.Items.Add(disconnect);
+
         var fav = new MenuFlyoutItem
         {
-            Text = favText,
-            Icon = new FontIcon { Glyph = AppSettings.IsFavorite(card.Device.ConnectUrl) ? "\uE735" : "\uE734" }
+            Text = AppSettings.IsFavorite(url) ? "取消收藏" : "收藏",
+            Icon = new FontIcon { Glyph = AppSettings.IsFavorite(url) ? "\uE735" : "\uE734" }
         };
-        fav.Click += (_, _) => { AppSettings.ToggleFavorite(card.Device.ConnectUrl); _ = RefreshAsync(withLanScan: false); };
-        menu.Items.Add(fav);
-        var ignore = new MenuFlyoutItem
+        fav.Click += (_, _) =>
         {
-            Text = "忽略此设备",
-            Icon = new FontIcon { Glyph = "\uE74D" }
+            AppSettings.ToggleFavorite(url);
+            card.IsFavorite = AppSettings.IsFavorite(url);
+            Place(card);
         };
-        ignore.Click += (_, _) => { AppSettings.Ignore(card.Device.ConnectUrl); _ = RefreshAsync(withLanScan: false); };
+        menu.Items.Add(fav);
+
+        var ignore = new MenuFlyoutItem { Text = "忽略此设备", Icon = new FontIcon { Glyph = "\uE74D" } };
+        ignore.Click += (_, _) =>
+        {
+            AppSettings.Ignore(url);
+            Favorites.Remove(card); Devices.Remove(card); HistoryItems.Remove(card);
+            UpdateHostsVisibility();
+        };
         menu.Items.Add(ignore);
+
         menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
     }
 
@@ -190,6 +262,32 @@ public sealed partial class ConnectPage : Page
         while (fe is not null && fe.DataContext is not DeviceCardVM)
             fe = fe.Parent as FrameworkElement ?? (fe as ContentPresenter)?.Content as FrameworkElement;
         return fe?.DataContext as DeviceCardVM;
+    }
+
+    // ---------- 卡片状态渲染 ----------
+    // 状态点/状态字/探测转圈用 ContainerContentChanging 驱动：同模板内
+    // OnlineBrush + StatusText 两个联动 INPC 绑定会触发 XamlCompiler codegen 崩溃（WMC9999）。
+
+    private void DeviceGrid_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.Item is not DeviceCardVM vm) return;
+        var root = args.ItemContainer;
+        if (FindByName<Ellipse>(root, "StatusDot") is { } dot) dot.Fill = vm.OnlineBrush;
+        if (FindByName<TextBlock>(root, "StatusTextBlk") is { } txt) txt.Text = vm.StatusText;
+        if (FindByName<ProgressRing>(root, "CheckRing") is { } ring) ring.IsActive = vm.IsChecking;
+    }
+
+    private static T? FindByName<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T fe && fe.Name == name) return fe;
+            var deep = FindByName<T>(child, name);
+            if (deep is not null) return deep;
+        }
+        return null;
     }
 
     private async void ManualInput_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)

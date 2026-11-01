@@ -113,6 +113,38 @@ public static class AppSettings
         IgnoredUrls = ign;
     }
 
+    // ---------- 最近在线记录（连接页缓存先行显示用） ----------
+
+    public static List<string> LastOnlineUrls
+    {
+        get
+        {
+            try
+            {
+                if (Get("lastOnlineUrls") is string json && json.Length > 0)
+                    return JsonSerializer.Deserialize<List<string>>(json) ?? new();
+            }
+            catch { }
+            return new();
+        }
+        set => Set("lastOnlineUrls", JsonSerializer.Serialize(value));
+    }
+
+    public static bool WasOnline(string url) =>
+        LastOnlineUrls.Any(u => u.Equals(url, StringComparison.OrdinalIgnoreCase));
+
+    public static void MarkOnline(string url, bool online)
+    {
+        var list = LastOnlineUrls;
+        bool existed = list.RemoveAll(u => u.Equals(url, StringComparison.OrdinalIgnoreCase)) > 0;
+        if (online)
+        {
+            list.Insert(0, url);
+            if (list.Count > 24) list = list.Take(24).ToList();
+        }
+        if (existed || online) LastOnlineUrls = list;
+    }
+
     public static List<DeviceCandidate> LoadHistory()
     {
         try

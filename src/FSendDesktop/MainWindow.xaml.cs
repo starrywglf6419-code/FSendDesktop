@@ -41,13 +41,25 @@ public sealed partial class MainWindow : Window
         SystemBackdrop = new MicaBackdrop() { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
         ExtendsContentIntoTitleBar = true;
         AppWindow.SetIcon("Assets/AppIcon.ico");
-        var size = new Windows.Graphics.SizeInt32(1360, 880);
-        AppWindow.Resize(size);
+        AppWindow.Resize(DefaultWindowSize());
         ApplyTheme(AppSettings.ThemeMode);
         Nav.SelectionChanged += Nav_SelectionChanged;
         SetSession(session);
         RootFrame.Navigate(typeof(Views.ConnectPage));
         HookTrayClose();
+    }
+
+    /// <summary>默认窗口尺寸：屏宽 2/3 × 屏高 3/5（随显示器自适应，小屏不低于 1360×860）。</summary>
+    private static Windows.Graphics.SizeInt32 DefaultWindowSize()
+    {
+        try
+        {
+            var wa = Microsoft.UI.Windowing.DisplayArea.Primary.WorkArea;
+            var w = Math.Min(wa.Width * 2 / 3, wa.Width - 40);
+            var h = Math.Min(wa.Height * 3 / 5, wa.Height - 40);
+            return new Windows.Graphics.SizeInt32(Math.Max(w, 1360), Math.Max(h, 860));
+        }
+        catch { return new Windows.Graphics.SizeInt32(1360, 880); }
     }
 
     /// <summary>绑定/更换会话，更新底部设备状态卡。</summary>

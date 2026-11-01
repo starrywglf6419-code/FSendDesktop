@@ -1,3 +1,4 @@
+using System.IO;
 using H.NotifyIcon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -86,14 +87,30 @@ public partial class App : Application
                 ToolTipText = "文件闪传 · 桌面客户端",
                 ContextFlyout = BuildTrayMenu()
             };
-            var iconSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(
-                new Uri("ms-appx:///Assets/AppIcon.ico"));
-            _tray.IconSource = iconSource;
+            // H.NotifyIcon 解包 ms-appx:/// URI 会抛 FileNotFoundException → 托盘空白且无响应。
+            // 把 ICO 落成真实文件路径再交给它。
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FSendDesktop");
+            Directory.CreateDirectory(dir);
+            var src = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            var dst = Path.Combine(dir, "tray.ico");
+            File.Copy(src, dst, overwrite: true);
+            _tray.IconSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(dst));
+
+            // 单击托盘 = 呼出主窗口
+            _tray.LeftClickCommand = new DelegateCommand(_ =>
+            {
+                var w = Windows.FirstOrDefault(x => x.Visible) ?? MainWindow ?? EnsureNewWindow();
+                w.Activate();
+                w.AppWindow.Show();
+            });
+
             _tray.ForceCreate();
+            Log.Write("Tray", $"初始化完成 icon={dst}");
         }
         catch (Exception ex)
         {
-            Log.Write("Tray", "初始化失败: " + ex.Message);
+            Log.Write("Tray", "初始化失败: " + ex);
         }
     }
 

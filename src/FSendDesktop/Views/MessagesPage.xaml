@@ -43,8 +43,8 @@
             </Grid.ColumnDefinitions>
             <TextBox x:Name="InputBox" PlaceholderText="输入消息，Enter 发送 · 可粘贴图片/文件一起发"
                      KeyDown="InputBox_KeyDown" MaxLength="4000" TextWrapping="Wrap"
-                     AcceptsReturn="False" MinHeight="76" MaxHeight="180"
-                     VerticalContentAlignment="Top" />
+                     AcceptsReturn="False" MaxHeight="120"
+                     VerticalContentAlignment="Center" />
             <Button Grid.Column="1" x:Name="ExpandButton" Click="Expand_Click" VerticalAlignment="Stretch"
                     ToolTipService.ToolTip="全屏输入">
                 <FontIcon Glyph="&#xE8A7;" FontSize="14" />

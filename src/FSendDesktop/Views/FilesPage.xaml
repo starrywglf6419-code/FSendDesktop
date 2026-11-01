@@ -135,50 +135,56 @@
                 </StackPanel>
             </Grid>
 
-            <!-- 操作栏（窗口过窄时可横向滚动） -->
-            <ScrollViewer Grid.Row="1" x:Name="ActionBarScroll" SizeChanged="ActionBar_SizeChanged" ViewChanged="ActionBar_ViewChanged" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+            <!-- 操作栏（窗口过窄时从右到左收文字保图标，仍放不下再横向滚动） -->
+            <ScrollViewer Grid.Row="1" x:Name="ActionBarScroll" SizeChanged="ActionBar_SizeChanged" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Hidden">
                 <StackPanel x:Name="ActionBarPanel" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="UploadButton" Click="Upload_Click" Style="{StaticResource CoralButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE898;" FontSize="14" />
-                            <TextBlock Text="上传" />
+                            <FontIcon Glyph="&#xE898;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="UploadText" Text="上传" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="NewFolderButton" Click="NewFolder_Click" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE8F4;" FontSize="14" />
-                            <TextBlock Text="新建文件夹" />
+                            <FontIcon Glyph="&#xE8F4;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="NewFolderText" Text="新建文件夹" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="DownloadButton" Click="DownloadSelected_Click" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE896;" FontSize="14" />
-                            <TextBlock Text="下载" />
+                            <FontIcon Glyph="&#xE896;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="DownloadText" Text="下载" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="DeleteButton" Click="DeleteSelected_Click" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                            <TextBlock Text="删除" />
+                            <FontIcon Glyph="&#xE74D;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="DeleteText" Text="删除" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="RenameButton" Click="RenameSelected_Click" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE8AC;" FontSize="14" />
-                            <TextBlock Text="重命名" />
+                            <FontIcon Glyph="&#xE8AC;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="RenameText" Text="重命名" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="CopyButton" Click="CopySelected_Click" IsEnabled="False" ToolTipService.ToolTip="复制（Ctrl+C）">
-                        <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8C8;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="CopyText" Text="复制" />
+                        </StackPanel>
                     </Button>
                     <Button x:Name="CutButton" Click="CutSelected_Click" IsEnabled="False" ToolTipService.ToolTip="剪切（Ctrl+X）">
-                        <FontIcon Glyph="&#xE8C6;" FontSize="14" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8C6;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="CutText" Text="剪切" />
+                        </StackPanel>
                     </Button>
                     <Button x:Name="PasteButton" Click="Paste_Click" IsEnabled="False" ToolTipService.ToolTip="粘贴（Ctrl+V）">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE77F;" FontSize="14" />
-                            <TextBlock Text="粘贴" />
+                            <FontIcon Glyph="&#xE77F;" FontSize="14" Width="16" Height="16" />
+                            <TextBlock x:Name="PasteText" Text="粘贴" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -191,15 +197,15 @@
                           SelectionChanged="Grid_SelectionChanged" Padding="0,4,0,0">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="vm:FileItemVM">
-                            <Border Width="158" Height="188" Padding="12" CornerRadius="{StaticResource TileRadius}"
+                            <Border Width="158" Height="198" Padding="10" CornerRadius="{StaticResource TileRadius}"
                                     Background="{ThemeResource AppSurfaceBrush}"
                                     BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                                 <StackPanel Spacing="6">
-                                    <Grid Height="86">
-                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="44"
+                                    <Grid Height="116">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="52"
                                                   Foreground="{ThemeResource AppAccentBrush}" />
                                         <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
-                                               Stretch="Uniform" MaxHeight="86" MaxWidth="118"
+                                               Stretch="Uniform" MaxHeight="116" MaxWidth="134"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Grid>
                                     <TextBlock Text="{x:Bind Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
@@ -213,7 +219,7 @@
                     </GridView.ItemTemplate>
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="196" />
+                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="206" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                 </GridView>

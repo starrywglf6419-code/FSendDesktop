@@ -39,6 +39,31 @@
             <SolidColorBrush x:Key="AppPressedBrush" Color="{StaticResource AppPressedColor}" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="{StaticResource AppSuccessColor}" />
             <SolidColorBrush x:Key="AppDangerBrush" Color="{StaticResource AppDangerColor}" />
+
+            <!-- 覆盖系统强调色：按钮/开关/滑块/选中态全部走陶土珊瑚，不再出现默认蓝 -->
+            <Color x:Key="SystemAccentColor">#C96442</Color>
+            <Color x:Key="SystemAccentColorLight1">#D37453</Color>
+            <Color x:Key="SystemAccentColorLight2">#DD8A6B</Color>
+            <Color x:Key="SystemAccentColorLight3">#E8A389</Color>
+            <Color x:Key="SystemAccentColorDark1">#B35536</Color>
+            <Color x:Key="SystemAccentColorDark2">#9A4830</Color>
+            <Color x:Key="SystemAccentColorDark3">#7E3B27</Color>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#F1EFE7" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#B35536" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#DD8A6B" />
+            <SolidColorBrush x:Key="AccentTextFillColorDisabledBrush" Color="#B9B5AA" />
+            <SolidColorBrush x:Key="AccentTextFillColorHyperlinkBrush" Color="#B35536" />
+            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{StaticResource AppAccentHoverColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{StaticResource AppPressedColor}" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFDFB" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFDFB" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFDFB" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -72,6 +97,31 @@
             <SolidColorBrush x:Key="AppPressedBrush" Color="{StaticResource AppPressedColor}" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="{StaticResource AppSuccessColor}" />
             <SolidColorBrush x:Key="AppDangerBrush" Color="{StaticResource AppDangerColor}" />
+
+            <!-- 深色下强调色用亮一档的珊瑚，保证对比 -->
+            <Color x:Key="SystemAccentColor">#E08963</Color>
+            <Color x:Key="SystemAccentColorLight1">#EFA083</Color>
+            <Color x:Key="SystemAccentColorLight2">#F5B69E</Color>
+            <Color x:Key="SystemAccentColorLight3">#FBCDBB</Color>
+            <Color x:Key="SystemAccentColorDark1">#C96442</Color>
+            <Color x:Key="SystemAccentColorDark2">#A85538</Color>
+            <Color x:Key="SystemAccentColorDark3">#87442F</Color>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#353533" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#EFA083" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#F5B69E" />
+            <SolidColorBrush x:Key="AccentTextFillColorDisabledBrush" Color="#6E6B63" />
+            <SolidColorBrush x:Key="AccentTextFillColorHyperlinkBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{StaticResource AppAccentColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{StaticResource AppAccentHoverColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{StaticResource AppPressedColor}" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFDFB" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFDFB" />
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFDFB" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="HighContrast">

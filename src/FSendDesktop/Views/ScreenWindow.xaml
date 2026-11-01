@@ -13,14 +13,30 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" Title="屏幕投影" Subtitle="">
-            <TitleBar.IconSource>
-                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon256.png" />
-            </TitleBar.IconSource>
-            <TitleBar.Content>
-                <Button Click="Reload_Click" Padding="12,4" VerticalAlignment="Center">重新加载</Button>
-            </TitleBar.Content>
-        </TitleBar>
+        <!-- 自定义标题栏：图标 + 标题 + 置顶/刷新按钮（无 win32 额头，任何窗口尺寸都完整显示） -->
+        <Grid x:Name="AppTitleRow" Height="42" Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,0,0,0" VerticalAlignment="Center">
+                <Image Source="ms-appx:///Assets/AppIcon256.png" Width="18" Height="18" />
+                <TextBlock Text="屏幕投影" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{ThemeResource AppInkBrush}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                        VerticalAlignment="Center" Margin="0,0,196,0">
+                <Button x:Name="PinButton" Click="Pin_Click" Background="Transparent" Padding="8,4"
+                        ToolTipService.ToolTip="置顶显示">
+                    <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="14" />
+                </Button>
+                <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" Padding="8,4"
+                        ToolTipService.ToolTip="重新加载">
+                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                </Button>
+            </StackPanel>
+        </Grid>
 
         <Grid Grid.Row="1">
             <WebView2 x:Name="Web" />

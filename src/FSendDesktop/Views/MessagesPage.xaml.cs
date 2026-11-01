@@ -323,11 +323,22 @@ public sealed partial class MessagesPage : Page
                 var tmp = Path.Combine(Path.GetTempPath(), $"fsend_paste_{DateTime.Now:HHmmssfff}.png");
                 using var src = await streamRef.OpenReadAsync();
                 using var fs = File.Create(tmp);
+                // 截图工具的位图流 Size 常为 0，不能按 src.Size 一次读——分块 Partial 读到流尽
                 using var reader = new DataReader(src);
-                await reader.LoadAsync((uint)src.Size);
-                var buf = new byte[src.Size];
-                reader.ReadBytes(buf);
-                await fs.WriteAsync(buf);
+                reader.InputStreamOptions = InputStreamOptions.Partial;
+                var buf = new byte[64 * 1024];
+                uint loaded;
+                while ((loaded = await reader.LoadAsync((uint)buf.Length)) > 0)
+                {
+                    var chunk = new byte[loaded];
+                    reader.ReadBytes(chunk);
+                    await fs.WriteAsync(chunk, 0, (int)loaded);
+                }
+                if (fs.Length == 0)
+                {
+                    AddSystemRow("剪贴板里没有可用的图像数据");
+                    return;
+                }
                 await SendFilesAsync(new List<string> { tmp });
                 return;
             }
@@ -461,6 +472,7 @@ public sealed partial class MessagesPage : Page
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary
         };
+        dialog.Resources["ContentDialogMaxWidth"] = 1100.0;   // 默认弹窗太窄，放宽容纳长文
         var result = await dialog.ShowAsync();
         if (result == ContentDialogResult.Primary)
             await SendFromFullInput(box.Text.Trim(), pendingFiles);

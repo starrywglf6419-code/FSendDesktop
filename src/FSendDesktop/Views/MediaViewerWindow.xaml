@@ -63,8 +63,9 @@
         <!-- 底部预览横条（可开关，对齐官方） -->
         <Border Grid.Row="2" Background="#33000000" Padding="10,8">
             <StackPanel Spacing="6">
+                <!-- 注意：IsOn 不能写在 XAML 里 —— 解析期触发 Toggled 时 StripHost 尚未赋值，会导致整个窗口初始化崩溃 -->
                 <ToggleSwitch x:Name="StripToggle" OnContent="预览条" OffContent="预览条"
-                              Toggled="StripToggle_Toggled" IsOn="True" Margin="-8,0,0,-6"
+                              Toggled="StripToggle_Toggled" Margin="-8,0,0,-6"
                               Foreground="#F3F1EA" />
                 <ScrollViewer HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                               HorizontalScrollBarVisibility="Hidden" x:Name="StripHost">

@@ -37,13 +37,22 @@ public sealed partial class SearchPage : Page
         };
     }
 
-    // ---------- 高级筛选折叠 ----------
+    // ---------- 高级筛选折叠（搜索框常驻） ----------
 
     private void ToggleAdvanced_Click(object sender, RoutedEventArgs e)
     {
         var show = AdvancedPanel.Visibility == Visibility.Collapsed;
         AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         AdvancedToggle.Content = show ? "收起" : "展开";
+    }
+
+    private async void KeywordBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await DoSearchAsync();
+        }
     }
 
     // ----- chips 互斥选择 -----

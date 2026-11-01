@@ -17,28 +17,38 @@
 
         <TextBlock Text="搜索" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
 
-        <!-- 高级筛选（默认折叠，点展开收起） -->
+        <!-- 搜索框常驻 + 高级筛选可折叠 -->
         <Border Grid.Row="1" HorizontalAlignment="Stretch"
                 Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
                 BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="14">
             <StackPanel Spacing="12">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE721;" FontSize="15" Foreground="{ThemeResource AppAccentBrush}"
+                              VerticalAlignment="Center" />
+                    <TextBox x:Name="KeywordBox" Grid.Column="1" PlaceholderText="输入关键词后 Enter 搜寻，支持 a,b|c 或 a&amp;b&amp;c"
+                             KeyDown="KeywordBox_KeyDown" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Click="Reset_Click" Padding="9,5" VerticalAlignment="Center"
+                            ToolTipService.ToolTip="重设条件">
+                        <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    </Button>
+                    <Button Grid.Column="3" Style="{StaticResource CoralButtonStyle}" Click="Search_Click"
+                            Content="搜寻" VerticalAlignment="Center" />
+                </Grid>
+
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{ThemeResource AppAccentBrush}" />
-                    <TextBlock Text="高级筛选" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <FontIcon Glyph="&#xE71B;" FontSize="13" Foreground="{ThemeResource AppAccentBrush}" />
+                    <TextBlock Text="高级筛选" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}"
+                               VerticalAlignment="Center" />
                     <Button x:Name="AdvancedToggle" Click="ToggleAdvanced_Click" Padding="10,2" FontSize="12">展开</Button>
                 </StackPanel>
-                <StackPanel x:Name="AdvancedPanel" Spacing="12" Visibility="Collapsed">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="KeywordBox" PlaceholderText="关键词，支持 a,b|c 或 a&amp;b&amp;c，无关键词可不输入" />
-                        <Button Grid.Column="1" Click="Reset_Click" Content="重设" />
-                        <Button Grid.Column="2" Style="{StaticResource CoralButtonStyle}" Click="Search_Click" Content="搜寻" />
-                    </Grid>
 
+                <StackPanel x:Name="AdvancedPanel" Spacing="12" Visibility="Collapsed">
                     <StackPanel Spacing="6">
                         <TextBlock Text="文件类型" FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -97,14 +107,14 @@
             <GridView x:Name="ResultGrid" SelectionMode="Extended" DoubleTapped="Result_DoubleTapped" RightTapped="Result_RightTapped">
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="vm:FileItemVM">
-                        <Border Width="158" Height="188" Padding="12" CornerRadius="{StaticResource TileRadius}"
+                        <Border Width="158" Height="198" Padding="10" CornerRadius="{StaticResource TileRadius}"
                                 Background="{ThemeResource AppSurfaceBrush}"
                                 BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                             <StackPanel Spacing="6">
-                                <Grid Height="86">
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="44" Foreground="{ThemeResource AppAccentBrush}" />
+                                <Grid Height="116">
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="52" Foreground="{ThemeResource AppAccentBrush}" />
                                     <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
-                                           Stretch="Uniform" MaxHeight="86" MaxWidth="118"
+                                           Stretch="Uniform" MaxHeight="116" MaxWidth="134"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Grid>
                                 <TextBlock Text="{x:Bind Name}" MaxLines="2" TextTrimming="CharacterEllipsis"
@@ -118,7 +128,7 @@
                 </GridView.ItemTemplate>
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="196" />
+                        <ItemsWrapGrid Orientation="Horizontal" ItemWidth="166" ItemHeight="206" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
             </GridView>

@@ -84,12 +84,25 @@
                 </GridView.ItemsPanel>
             </GridView>
 
-            <!-- 右侧带刻度时间轴：拖动跳转浏览位置 -->
-            <Grid Grid.Column="1" VerticalAlignment="Stretch">
-                <Slider x:Name="TimelineSlider" Orientation="Vertical" HorizontalAlignment="Center"
-                        IsDirectionReversed="True" Width="28" Margin="0,8,0,8"
-                        ValueChanged="Timeline_ValueChanged" Minimum="0" Maximum="100" StepFrequency="0.5"
-                        TickFrequency="10" TickPlacement="Outside" />
+            <!-- 右侧时间轴：年份数字刻度 + 月/日短线刻度，位置按照片数量分布（对齐官方） -->
+            <Grid Grid.Column="1" x:Name="RailRoot" VerticalAlignment="Stretch" Width="64" Margin="0,4,0,4"
+                  PointerPressed="Rail_PointerPressed" PointerMoved="Rail_PointerMoved"
+                  PointerReleased="Rail_PointerReleased" PointerCaptureLost="Rail_PointerReleased">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="14" />
+                </Grid.ColumnDefinitions>
+                <Canvas x:Name="RailLabels" />
+                <Canvas x:Name="RailTicks" Grid.Column="1" />
+                <Border x:Name="RailThumb" Grid.ColumnSpan="2" Width="14" Height="14" CornerRadius="7"
+                        Background="{ThemeResource AppAccentBrush}" HorizontalAlignment="Right"
+                        Margin="0,0,0,0" VerticalAlignment="Top" IsHitTestVisible="False" />
+                <Border x:Name="RailTip" Grid.ColumnSpan="2" CornerRadius="6" Padding="7,3"
+                        Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppAccentBrush}"
+                        BorderThickness="1" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        IsHitTestVisible="False" Visibility="Collapsed">
+                    <TextBlock x:Name="RailTipText" FontSize="11" Foreground="{ThemeResource AppInkBrush}" />
+                </Border>
             </Grid>
         </Grid>
     </Grid>

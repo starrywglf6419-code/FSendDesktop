@@ -66,22 +66,19 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
+                <!-- 状态点放 Icon 槽：栏收起时只显示绿点，不会再漏出半截文字 -->
                 <NavigationViewItem x:Name="DeviceFooter" IsSelected="False" SelectsOnInvoked="False">
+                    <NavigationViewItem.Icon>
+                        <FontIcon x:Name="DeviceDot" Glyph="&#xE768;" FontSize="14" />
+                    </NavigationViewItem.Icon>
                     <NavigationViewItem.Content>
-                        <Grid ColumnSpacing="8" MinWidth="170">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon x:Name="DeviceDot" Glyph="&#xE768;" FontSize="14" />
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                                <TextBlock x:Name="DeviceText" Text="未连接设备" MaxLines="1"
-                                           TextTrimming="CharacterEllipsis" FontSize="13"
-                                           Foreground="{ThemeResource AppInkBrush}" />
-                                <TextBlock x:Name="DeviceState" Text="未连接" FontSize="11"
-                                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel VerticalAlignment="Center" Spacing="0" MinWidth="140">
+                            <TextBlock x:Name="DeviceText" Text="未连接设备" MaxLines="1"
+                                       TextTrimming="CharacterEllipsis" FontSize="13"
+                                       Foreground="{ThemeResource AppInkBrush}" />
+                            <TextBlock x:Name="DeviceState" Text="未连接" FontSize="11"
+                                       Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        </StackPanel>
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
