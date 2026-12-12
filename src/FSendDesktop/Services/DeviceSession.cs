@@ -73,7 +73,15 @@ public sealed class DeviceSession : IDisposable
 /// <summary>设备发现：云端注册表 + 局域网扫描 + 手动探测。</summary>
 public static class DeviceDiscoveryService
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
+    private static readonly HttpClient ProbeHttp = new() { Timeout = TimeSpan.FromMilliseconds(1200) };
+
+    private static readonly string[] VirtualNicKeywords =
+    [
+        "vethernet", "hyper-v", "wsl", "vmware", "virtualbox", "virtual",
+        "docker", "tap-", "tun", "wireguard", "tailscale", "zerotier",
+        "clash", "npcap", "bluetooth", "loopback"
+    ];
 
     /// <summary>fsend.cn 云端在线设备（与官方网页同源，匿名可用）。</summary>
     public static async Task<List<DeviceCandidate>> GetCloudDevicesAsync(CancellationToken ct = default)
@@ -113,24 +121,36 @@ public static class DeviceDiscoveryService
         return list;
     }
 
-    /// <summary>探测单台设备是否为文件闪传服务。</summary>
+    /// <summary>探测单台设备是否为文件闪传服务（先 450ms TCP 预检端口，再发 HTTP /deviceInfo）。</summary>
     public static async Task<DeviceInfoResult?> ProbeAsync(string baseUrl, CancellationToken ct = default)
     {
         try
         {
-            if (!UrlGuard.IsAllowedDeviceUrl(baseUrl, out _)) return null;
-            using var probe = new FSendClient(baseUrl);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(1500));
-            var info = await probe.GetDeviceInfoAsync(timeout.Token);
+            if (!UrlGuard.IsAllowedDeviceUrl(baseUrl, out var uri)) return null;
+
+            using (var tcp = new System.Net.Sockets.TcpClient())
+            using (var tcpTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                tcpTimeout.CancelAfter(450);
+                await tcp.ConnectAsync(uri.Host, uri.Port, tcpTimeout.Token);
+            }
+
+            using var httpTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            httpTimeout.CancelAfter(1200);
+            var infoUri = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/deviceInfo");
+            using var resp = await ProbeHttp.GetAsync(infoUri, httpTimeout.Token);
+            if (!resp.IsSuccessStatusCode) return null;
+            var body = await resp.Content.ReadAsStringAsync(httpTimeout.Token);
+            var info = System.Text.Json.JsonSerializer.Deserialize<DeviceInfoResult>(body,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
             return info is { Code: 0 } ? info : null;
         }
         catch { return null; }
     }
 
-    /// <summary>扫描本机所在 IPv4 网段的 2333 端口（/24，最多 254 个地址）。</summary>
+    /// <summary>扫描本机所在 IPv4 网段的 2333 端口（/24，最多 254 个地址），发现即回调上屏。</summary>
     public static async Task<List<DeviceCandidate>> ScanLanAsync(
-        IProgress<int>? progress, CancellationToken ct = default)
+        IProgress<int>? progress, CancellationToken ct = default, Action<DeviceCandidate>? onFound = null)
     {
         var result = new List<DeviceCandidate>();
         var myIps = GetLocalIPv4s();
@@ -148,7 +168,7 @@ public static class DeviceDiscoveryService
         }
 
         int done = 0;
-        using var gate = new SemaphoreSlim(64);
+        using var gate = new SemaphoreSlim(128);
         var tasks = targets.Select(async t =>
         {
             await gate.WaitAsync(ct);
@@ -157,14 +177,15 @@ public static class DeviceDiscoveryService
                 var info = await ProbeAsync(t, ct);
                 if (info is not null)
                 {
-                    lock (result)
-                        result.Add(new DeviceCandidate
-                        {
-                            Name = string.IsNullOrEmpty(info.DeviceName) ? t : info.DeviceName,
-                            ConnectUrl = t,
-                            Source = "lan",
-                            AppVersion = info.AppVersion
-                        });
+                    var cand = new DeviceCandidate
+                    {
+                        Name = string.IsNullOrEmpty(info.DeviceName) ? t : info.DeviceName,
+                        ConnectUrl = t,
+                        Source = "lan",
+                        AppVersion = info.AppVersion
+                    };
+                    lock (result) result.Add(cand);
+                    onFound?.Invoke(cand);
                 }
             }
             finally
@@ -178,23 +199,40 @@ public static class DeviceDiscoveryService
         return result;
     }
 
-    private static List<System.Net.IPAddress> GetLocalIPv4s()
+    private static List<IPAddress> GetLocalIPv4s()
     {
-        var list = new List<System.Net.IPAddress>();
+        var preferred = new List<IPAddress>();
+        var fallback = new List<IPAddress>();
         try
         {
             foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
-                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
+                if (nic.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback
+                    or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel
+                    or System.Net.NetworkInformation.NetworkInterfaceType.Ppp) continue;
+
+                var label = $"{nic.Name} {nic.Description}";
+                if (VirtualNicKeywords.Any(k => label.Contains(k, StringComparison.OrdinalIgnoreCase))) continue;
+
+                var props = nic.GetIPProperties();
+                bool hasGateway = props.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                    !IPAddress.Any.Equals(g.Address));
+
+                foreach (var addr in props.UnicastAddresses)
                 {
-                    if (addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                        list.Add(addr.Address);
+                    if (addr.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    var b = addr.Address.GetAddressBytes();
+                    if (b[0] == 169 && b[1] == 254) continue;
+                    if (IPAddress.IsLoopback(addr.Address)) continue;
+
+                    if (hasGateway) preferred.Add(addr.Address);
+                    else fallback.Add(addr.Address);
                 }
             }
         }
         catch { }
-        return list;
+        return preferred.Count > 0 ? preferred : fallback;
     }
 }

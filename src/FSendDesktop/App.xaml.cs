@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using H.NotifyIcon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -27,18 +27,24 @@ public partial class App : Application
 
     public App()
     {
-        // 全局异常落盘（packaged 崩溃仅报 CoreMessagingXP，需要这里抓真凶）
+        // 全局异常统一结构化落盘与横幅联动
         AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-            Log.Write("FATAL", e.ExceptionObject?.ToString() ?? "unknown");
+        {
+            var ex = e.ExceptionObject as Exception;
+            var report = AppErrorService.CreateReport(AppErrorService.ModSys, "运行时未经处理异常", ex);
+            UiQueue?.TryEnqueue(() => MainWindow?.ShowErrorReport(report));
+        };
         TaskScheduler.UnobservedTaskException += (s, e) =>
         {
-            Log.Write("TASK-FATAL", e.Exception.ToString());
+            var report = AppErrorService.CreateReport(AppErrorService.ModSys, "异步任务未观测异常", e.Exception);
             e.SetObserved();
+            UiQueue?.TryEnqueue(() => MainWindow?.ShowErrorReport(report));
         };
         UnhandledException += (s, e) =>
         {
-            Log.Write("XAML-FATAL", e.Exception.ToString());
+            var report = AppErrorService.CreateReport(AppErrorService.ModUI, "XAML界面未处理异常", e.Exception);
             e.Handled = true;
+            UiQueue?.TryEnqueue(() => MainWindow?.ShowErrorReport(report));
         };
 
         InitializeComponent();

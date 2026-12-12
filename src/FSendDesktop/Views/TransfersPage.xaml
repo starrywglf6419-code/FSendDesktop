@@ -5,54 +5,188 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:svc="using:FSendDesktop.Services"
+    xmlns:models="using:FSendDesktop.Models"
     mc:Ignorable="d">
 
     <Grid Padding="{StaticResource PagePadding}" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid>
-            <TextBlock Text="传输" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
-            <Button Content="打开下载文件夹" Click="OpenFolder_Click" HorizontalAlignment="Right" />
+        <!-- 顶栏：标题 + 分段切换 + 操作按钮 -->
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Text="传输" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{ThemeResource AppInkBrush}" />
+
+            <!-- 分段切换：上传 / 下载 -->
+            <Border Grid.Column="1" CornerRadius="8" Padding="3" VerticalAlignment="Center"
+                    Background="{ThemeResource AppSurfaceBrush}"
+                    BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                    <ToggleButton x:Name="UploadTabBtn" Content="上传" IsChecked="True"
+                                  Click="UploadTab_Click" Padding="14,5" CornerRadius="6"
+                                  BorderThickness="0" FontSize="13" />
+                    <ToggleButton x:Name="DownloadTabBtn" Content="下载" IsChecked="False"
+                                  Click="DownloadTab_Click" Padding="14,5" CornerRadius="6"
+                                  BorderThickness="0" FontSize="13" />
+                </StackPanel>
+            </Border>
+
+            <!-- 右侧上下文操作栏 -->
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <!-- 下载栏专属操作 -->
+                <StackPanel x:Name="DownloadToolbar" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                    <Button x:Name="DownloadSelectedBtn" Content="下载所选" Click="DownloadSelected_Click" IsEnabled="False" />
+                    <Button x:Name="DeleteSelectedBtn" Content="删除所选" Click="DeleteSelected_Click" IsEnabled="False" />
+                    <Button Click="RefreshReceived_Click" ToolTipService.ToolTip="刷新已接收列表">
+                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                    </Button>
+                    <Button Click="OpenPhoneFolderTip_Click" ToolTipService.ToolTip="手机上的接收目录">
+                        <FontIcon Glyph="&#xE838;" FontSize="14" />
+                    </Button>
+                    <Button Content="打开下载文件夹" Click="OpenFolder_Click" />
+                </StackPanel>
+                <Button x:Name="ClearDoneBtn" Content="清除已完成" Click="ClearCompleted_Click" />
+            </StackPanel>
         </Grid>
 
-        <ListView Grid.Row="1" x:Name="TaskList" SelectionMode="Single" IsItemClickEnabled="True"
-                  ItemClick="TaskList_ItemClick">
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="local:TransferTask"
-                              xmlns:local="using:FSendDesktop.Services">
-                    <Border Padding="14,12" CornerRadius="{StaticResource TileRadius}"
-                            Background="{ThemeResource AppSurfaceBrush}"
-                            BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1" Margin="0,2">
-                        <Grid ColumnSpacing="14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8E5;" FontSize="18"
-                                      Foreground="{ThemeResource AppAccentBrush}" />
-                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Title}" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                           FontWeight="SemiBold"
-                                           Opacity="{x:Bind TitleOpacity, Mode=OneWay}"
-                                           Foreground="{ThemeResource AppInkBrush}" />
-                                <ProgressBar Maximum="100" Value="{x:Bind PercentText, Mode=OneWay}"
-                                             IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}" />
-                                <TextBlock FontSize="11" Foreground="{ThemeResource AppInkTertiaryBrush}">
-                                    <Run Text="{x:Bind Kind, Mode=OneWay}" /><Run Text=" · " />
-                                    <Run Text="{x:Bind StateText, Mode=OneWay}" />
-                                </TextBlock>
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
-                                       Text="{x:Bind StateShort, Mode=OneWay}"
-                                       Foreground="{ThemeResource AppInkTertiaryBrush}" />
-                        </Grid>
-                    </Border>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+        <!-- 上传栏 -->
+        <Grid x:Name="UploadPanel" Grid.Row="2">
+            <ListView x:Name="UploadTaskList" SelectionMode="None" IsItemClickEnabled="True"
+                      ItemClick="TaskList_ItemClick">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="svc:TransferTask">
+                        <Border Padding="14,12" CornerRadius="{StaticResource TileRadius}"
+                                Background="{ThemeResource AppSurfaceBrush}"
+                                BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1" Margin="0,2">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="38" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE898;" FontSize="18"
+                                          Foreground="{ThemeResource AppAccentBrush}" />
+                                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Title}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                               FontWeight="SemiBold"
+                                               Opacity="{x:Bind TitleOpacity, Mode=OneWay}"
+                                               Foreground="{ThemeResource AppInkBrush}" />
+                                    <ProgressBar Maximum="100" Value="{x:Bind PercentText, Mode=OneWay}"
+                                                 IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource AppInkTertiaryBrush}">
+                                        <Run Text="{x:Bind Kind, Mode=OneWay}" /><Run Text=" · " />
+                                        <Run Text="{x:Bind StateText, Mode=OneWay}" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
+                                           Text="{x:Bind StateShort, Mode=OneWay}"
+                                           Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <TextBlock x:Name="UploadEmptyText" Text="暂无上传任务" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{ThemeResource AppInkTertiaryBrush}" Visibility="Collapsed" />
+        </Grid>
+
+        <!-- 下载栏：融合下载任务进度 + 手机已接收文件列表 -->
+        <ScrollViewer x:Name="DownloadPanel" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16">
+                <!-- 下载任务进度 -->
+                <StackPanel x:Name="DownloadTasksSection" Spacing="6" Visibility="Collapsed">
+                    <TextBlock Text="下载任务" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                    <ListView x:Name="DownloadTaskList" SelectionMode="None" IsItemClickEnabled="True"
+                              ItemClick="TaskList_ItemClick">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="svc:TransferTask">
+                                <Border Padding="14,12" CornerRadius="{StaticResource TileRadius}"
+                                        Background="{ThemeResource AppSurfaceBrush}"
+                                        BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1" Margin="0,2">
+                                    <Grid ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="38" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE896;" FontSize="18"
+                                                  Foreground="{ThemeResource AppAccentBrush}" />
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Title}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                       FontWeight="SemiBold"
+                                                       Opacity="{x:Bind TitleOpacity, Mode=OneWay}"
+                                                       Foreground="{ThemeResource AppInkBrush}" />
+                                            <ProgressBar Maximum="100" Value="{x:Bind PercentText, Mode=OneWay}"
+                                                         IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}" />
+                                            <TextBlock FontSize="11" Foreground="{ThemeResource AppInkTertiaryBrush}">
+                                                <Run Text="{x:Bind Kind, Mode=OneWay}" /><Run Text=" · " />
+                                                <Run Text="{x:Bind StateText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
+                                                   Text="{x:Bind StateShort, Mode=OneWay}"
+                                                   Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                                        <Button Grid.Column="3" Click="LocateTaskFolder_Click" Tag="{x:Bind}"
+                                                ToolTipService.ToolTip="打开所在文件夹"
+                                                Background="Transparent" BorderThickness="0" Padding="8,6">
+                                            <FontIcon Glyph="&#xE838;" FontSize="14" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+
+                <!-- 手机已接收文件列表 -->
+                <StackPanel Spacing="6">
+                    <TextBlock Text="已接收文件" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                    <ListView x:Name="ReceivedList" SelectionMode="Multiple"
+                              SelectionChanged="ReceivedList_SelectionChanged">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:MessageItem">
+                                <Grid Padding="10,10" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="40" Height="40" CornerRadius="10"
+                                            Background="{ThemeResource AppAccentSoftBrush}">
+                                        <FontIcon Glyph="&#xE8B9;" FontSize="16" Foreground="{ThemeResource AppAccentBrush}" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind FileName}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                   FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                                        <TextBlock FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}">
+                                            <Run Text="{x:Bind SizeText}" /><Run Text=" · " /><Run Text="{x:Bind FormattedDate}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
+                                               Text="{x:Bind UploadStateText}"
+                                               Foreground="{ThemeResource AppSuccessBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock x:Name="ReceivedEmptyText" Text="暂无已接收文件" HorizontalAlignment="Center"
+                               Margin="0,24,0,0" Foreground="{ThemeResource AppInkTertiaryBrush}" Visibility="Collapsed" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Page>

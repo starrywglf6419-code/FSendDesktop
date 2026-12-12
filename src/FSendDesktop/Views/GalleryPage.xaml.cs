@@ -3,12 +3,15 @@ using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 using FSendDesktop.Services;
 using FSendDesktop.ViewModels;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace FSendDesktop.Views;
 
@@ -20,9 +23,13 @@ public sealed partial class GalleryPage : Page
 
     private string _filter = "all";      // all | photo | video
     private string _granularity = "month";
+    private bool _cameraOnly;
     private List<FileEntry> _flat = new();
+    private List<FileEntry>? _cameraFlat;
     private List<PhotoGroupVM> _groups = new();
     private readonly SemaphoreSlim _thumbGate = new(8);
+    private bool _isUnloaded;
+    private double? _pendingRestoreScrollOffset;
 
     private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
     private DeviceSession? Session => Owner?.Session;
@@ -30,12 +37,118 @@ public sealed partial class GalleryPage : Page
     public GalleryPage()
     {
         InitializeComponent();
-        Loaded += async (_, _) =>
+        AddAccelerators();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        RailRoot.SizeChanged += OnRailRootSizeChanged;
+    }
+
+    private void AddAccelerators()
+    {
+        var selectAll = new KeyboardAccelerator { Key = VirtualKey.A, Modifiers = VirtualKeyModifiers.Control };
+        selectAll.Invoked += (_, args) =>
         {
-            HookRailScrollSync();
-            if (_flat.Count == 0) await LoadAllAsync();
+            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+            args.Handled = true;
+            if (PhotoGrid.SelectedItems.Count == TotalCount && TotalCount > 0)
+                PhotoGrid.SelectedItems.Clear();
+            else
+                PhotoGrid.SelectAll();
         };
-        RailRoot.SizeChanged += (_, _) => RebuildRail();
+        KeyboardAccelerators.Add(selectAll);
+
+        var clearSel = new KeyboardAccelerator { Key = VirtualKey.Escape };
+        clearSel.Invoked += (_, args) =>
+        {
+            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+            if (PhotoGrid.SelectedItems.Count == 0 && FMultiSelect.IsChecked != true) return;
+            args.Handled = true;
+            PhotoGrid.SelectedItems.Clear();
+            if (FMultiSelect.IsChecked == true)
+            {
+                FMultiSelect.IsChecked = false;
+                ApplyMultiSelectMode(false);
+            }
+            else
+            {
+                UpdateSelectionHint();
+            }
+        };
+        KeyboardAccelerators.Add(clearSel);
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _isUnloaded = false;
+        MediaViewerWindow.MediaDeleted -= OnMediaDeleted;
+        MediaViewerWindow.MediaDeleted += OnMediaDeleted;
+
+        var st = AppState.GalleryState;
+        _filter = st.Filter;
+        _granularity = st.Granularity;
+        _cameraOnly = st.CameraOnly;
+        _pendingRestoreScrollOffset = st.ScrollOffset > 0 ? st.ScrollOffset : null;
+        FAll.IsChecked = _filter == "all";
+        FPhoto.IsChecked = _filter == "photo";
+        FVideo.IsChecked = _filter == "video";
+        GYear.IsChecked = _granularity == "year";
+        GMonth.IsChecked = _granularity == "month";
+        GDay.IsChecked = _granularity == "day";
+        FCamera.IsChecked = _cameraOnly;
+        FMultiSelect.IsChecked = false;
+        ApplyMultiSelectMode(false);
+
+        HookRailScrollSync();
+        if (_cameraOnly && _cameraFlat is null) await LoadCameraAlbumAsync();
+        if (_flat.Count == 0) await LoadAllAsync();
+        TryRestoreScrollOffset();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _isUnloaded = true;
+        AppState.GalleryState.Filter = _filter;
+        AppState.GalleryState.Granularity = _granularity;
+        AppState.GalleryState.CameraOnly = _cameraOnly;
+        AppState.GalleryState.ScrollOffset = _gridSV?.VerticalOffset ?? 0;
+
+        MediaViewerWindow.MediaDeleted -= OnMediaDeleted;
+        RailRoot.SizeChanged -= OnRailRootSizeChanged;
+        if (_gridSV is not null)
+        {
+            _gridSV.ViewChanged -= OnGridScrollViewChanged;
+            _gridSV = null;
+        }
+        PhotoGrid.SelectedItems.Clear();
+        GroupedPhotos.Source = null;
+        _groups.Clear();
+        _flat.Clear();
+        _cameraFlat = null;
+        RailTicks.Children.Clear();
+        RailLabels.Children.Clear();
+    }
+
+    private void OnRailRootSizeChanged(object sender, SizeChangedEventArgs e) => RebuildRail();
+
+    private void OnMediaDeleted(string path)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isUnloaded) return;
+            bool removed = _flat.RemoveAll(c => string.Equals(c.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (_cameraFlat is not null)
+                removed |= _cameraFlat.RemoveAll(c => string.Equals(c.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (!removed) return;
+            double savedOffset = _gridSV?.VerticalOffset ?? 0;
+            Regroup();
+            if (savedOffset > 0 && _gridSV is not null)
+            {
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (!_isUnloaded) _gridSV?.ChangeView(null, savedOffset, null, true);
+                });
+            }
+        });
     }
 
     private static bool IsVideoName(string name) =>
@@ -61,7 +174,11 @@ public sealed partial class GalleryPage : Page
     /// <summary>按过滤与粒度重新分组（从新到旧）。</summary>
     private void Regroup()
     {
-        var filtered = _flat.Where(c => _filter switch
+        IEnumerable<FileEntry> source = _cameraOnly
+            ? (_cameraFlat ?? _flat.Where(IsCameraPath))
+            : _flat;
+
+        var filtered = source.Where(c => _filter switch
         {
             "photo" => !IsVideoName(c.Name) && FileIcons.IsImage(c.Name),
             "video" => IsVideoName(c.Name),
@@ -110,6 +227,114 @@ public sealed partial class GalleryPage : Page
         GMonth.IsChecked = _granularity == "month";
         GDay.IsChecked = _granularity == "day";
         Regroup();
+    }
+
+    private async void Camera_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraOnly = FCamera.IsChecked == true;
+        if (_cameraOnly && _cameraFlat is null)
+            await LoadCameraAlbumAsync();
+        Regroup();
+    }
+
+    private void MultiSelect_Click(object sender, RoutedEventArgs e)
+        => ApplyMultiSelectMode(FMultiSelect.IsChecked == true);
+
+    private void ApplyMultiSelectMode(bool multi)
+    {
+        PhotoGrid.SelectionMode = multi ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
+        PhotoGrid.IsItemClickEnabled = !multi;
+        if (!multi) PhotoGrid.SelectedItems.Clear();
+        UpdateSelectionHint();
+    }
+
+    private void PhotoGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => UpdateSelectionHint();
+
+    private void UpdateSelectionHint()
+    {
+        int count = PhotoGrid.SelectedItems.Count;
+        bool show = FMultiSelect.IsChecked == true || count > 1;
+        SelectionHintText.Text = count > 0 ? $"已选 {count} 项" : "点击选择照片";
+        SelectionHintText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task RefreshAfterChangeAsync()
+    {
+        if (_isUnloaded || Session is null) return;
+        double savedOffset = _gridSV?.VerticalOffset ?? 0;
+        if (_cameraOnly)
+            await LoadCameraAlbumAsync();
+        else
+            _cameraFlat = null;
+        await LoadAllAsync();
+        if (!_isUnloaded && savedOffset > 0 && _gridSV is not null)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (!_isUnloaded) _gridSV?.ChangeView(null, savedOffset, null, true);
+            });
+        }
+    }
+
+    private async Task LoadCameraAlbumAsync()
+    {
+        if (Session is null) return;
+        try
+        {
+            var albumsRes = await Session.Client.ListAlbumsAsync();
+            var cameraAlbums = new List<AlbumEntry>();
+            CollectCameraAlbums(albumsRes?.Children, cameraAlbums);
+            if (cameraAlbums.Count == 0) return;
+
+            var merged = new List<FileEntry>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var album in cameraAlbums)
+            {
+                if (string.IsNullOrWhiteSpace(album.Path)) continue;
+                var photos = await Session.Client.ListAlbumPhotosAsync(album.Path);
+                foreach (var item in photos?.Children ?? new())
+                {
+                    if (!item.IsFolder && seen.Add(item.AbsolutePath))
+                        merged.Add(item);
+                }
+            }
+
+            _cameraFlat = merged.OrderByDescending(c => c.UpdateTimestamp).ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Gallery.Camera", ex.Message);
+        }
+    }
+
+    private static void CollectCameraAlbums(IEnumerable<AlbumEntry>? entries, List<AlbumEntry> result)
+    {
+        if (entries is null) return;
+        foreach (var entry in entries)
+        {
+            if (entry.IsFolder)
+                CollectCameraAlbums(entry.Children, result);
+            else if (IsCameraAlbum(entry))
+                result.Add(entry);
+        }
+    }
+
+    private static bool IsCameraAlbum(AlbumEntry album)
+    {
+        if (album.DisplayName.Equals("Camera", StringComparison.OrdinalIgnoreCase)
+            || album.DisplayName == "相机")
+            return true;
+
+        var norm = album.Path.Replace('\\', '/').TrimEnd('/');
+        return norm.EndsWith("/dcim/camera", StringComparison.OrdinalIgnoreCase)
+            || norm.EndsWith("/camera", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsCameraPath(FileEntry entry)
+    {
+        var norm = entry.AbsolutePath.Replace('\\', '/');
+        return norm.Contains("/dcim/camera/", StringComparison.OrdinalIgnoreCase);
     }
 
     // ---------- 右侧时间轴：年份画数字 + 每年 11 条月短线（含 1 月与年刻度重合），位置都按累计照片占比 ----------
@@ -213,15 +438,40 @@ public sealed partial class GalleryPage : Page
 
     private void HookRailScrollSync()
     {
-        if (_gridSV is not null) return;
+        if (_isUnloaded || _gridSV is not null) return;
         _gridSV = FindDescendant<ScrollViewer>(PhotoGrid);
         if (_gridSV is not null)
-            _gridSV.ViewChanged += (_, _) => { if (!_railDragging) UpdateRailFromScroll(); };
+        {
+            _gridSV.ViewChanged += OnGridScrollViewChanged;
+            TryRestoreScrollOffset();
+        }
         else
         {
             // 内容尚未挂载好，稍后再试一次
-            DispatcherQueue.TryEnqueue(async () => { await Task.Delay(400); HookRailScrollSync(); RebuildRail(); });
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                await Task.Delay(400);
+                if (_isUnloaded) return;
+                HookRailScrollSync();
+                RebuildRail();
+            });
         }
+    }
+
+    private void TryRestoreScrollOffset()
+    {
+        if (_isUnloaded || _pendingRestoreScrollOffset is not { } offset || _gridSV is null || _groups.Count == 0)
+            return;
+        _pendingRestoreScrollOffset = null;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!_isUnloaded) _gridSV?.ChangeView(null, offset, null, true);
+        });
+    }
+
+    private void OnGridScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (!_railDragging) UpdateRailFromScroll();
     }
 
     /// <summary>当前可视首项 → 时间轴滑块位置。</summary>
@@ -315,24 +565,47 @@ public sealed partial class GalleryPage : Page
 
     private async void PhotoGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
+        var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
+        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+        if (ctrl.HasFlag(CoreVirtualKeyStates.Down) || shift.HasFlag(CoreVirtualKeyStates.Down))
+            return;
+
         Log.Write("Gallery.Click", $"ItemClick 触发：{e.ClickedItem?.GetType().Name ?? "null"}");
         if (e.ClickedItem is not FileEntry entry || Session is null)
         {
             Log.Write("Gallery.Click", $"无有效 entry（Session null={Session is null}）");
             return;
         }
-        var mediaList = _flat.Where(c => FileIcons.IsMedia(c.Name)).ToList();
+        var mediaList = _groups.SelectMany(g => g).Where(c => FileIcons.IsMedia(c.Name)).ToList();
+        if (!mediaList.Any(m => m.AbsolutePath == entry.AbsolutePath))
+            mediaList.Add(entry);
         Log.Write("Gallery.Click", $"开查看器：{entry.Name}（媒体 {mediaList.Count}）");
         await MediaViewerWindow.LaunchAsync(Session, mediaList, entry);
     }
 
-    /// <summary>右键 = 文件页同款菜单（预览/下载/重命名/删除/复制/剪切）。</summary>
+    /// <summary>右键 = 文件页同款菜单（预览/下载/重命名/移动/复制/剪切/删除，支持单选或多选批量操作）。</summary>
     private void PhotoGrid_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (Session is null) return;
         var entry = EntryFrom(e.OriginalSource);
         if (entry is null) return;
-        var menu = FileMenu.Build(entry, Session, this, onChanged: null);
+
+        var selected = PhotoGrid.SelectedItems.OfType<FileEntry>().ToList();
+        if (!selected.Any(s => string.Equals(s.AbsolutePath, entry.AbsolutePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            PhotoGrid.SelectedItems.Clear();
+            PhotoGrid.SelectedItems.Add(entry);
+            selected = new List<FileEntry> { entry };
+        }
+
+        var menu = FileMenu.Build(
+            entry,
+            Session,
+            this,
+            onChanged: () => _ = RefreshAfterChangeAsync(),
+            enableAlbumMove: true,
+            currentAlbumPath: null,
+            selectedEntries: selected);
         menu.ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
     }
 
@@ -379,7 +652,7 @@ public sealed partial class GalleryPage : Page
             if (img.Tag as string != entry.AbsolutePath) return;
             var stream = await ThumbLoader.Instance.GetAsync(baseUrl, entry.AbsolutePath, entry.UpdateTimestamp, CancellationToken.None);
             if (stream is null || img.Tag as string != entry.AbsolutePath) return;
-            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 256 };
             await bmp.SetSourceAsync(stream);
             if (img.Tag as string == entry.AbsolutePath) img.Source = bmp;
         }

@@ -1,4 +1,4 @@
-# 从官方 logo512.png 生成全套应用图标（含 ICO 多尺寸帧 + 各缩放磁贴，圆角透明背景）
+﻿# 从官方 logo512.png 生成全套应用图标（含 ICO 多尺寸帧 + 各缩放磁贴，圆角透明背景）
 Add-Type -AssemblyName System.Drawing
 $assets = Join-Path $PSScriptRoot "..\src\FSendDesktop\Assets"
 $src = Join-Path $assets "official-logo.png"
@@ -25,6 +25,11 @@ if (Test-Path $src) {
         New-Sized ([int](310 * $s / 100)) (Join-Path $assets "Wide310x150Logo.scale-$s.png")
         New-Sized ([int](150 * $s / 100)) (Join-Path $assets "SmallTile.scale-$s.png")
         New-Sized ([int](310 * $s / 100)) (Join-Path $assets "LargeTile.scale-$s.png")
+    }
+    foreach ($t in 16,20,24,32,48,64,256) {
+        New-Sized $t (Join-Path $assets "Square44x44Logo.targetsize-$t.png")
+        New-Sized $t (Join-Path $assets "Square44x44Logo.targetsize-${t}_altform-unplated.png")
+        New-Sized $t (Join-Path $assets "Square44x44Logo.targetsize-${t}_altform-lightunplated.png")
     }
     New-Sized 620 (Join-Path $assets "SplashScreen.scale-100.png")
     New-Sized 256 (Join-Path $assets "AppIcon256.png")

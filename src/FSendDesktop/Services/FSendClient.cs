@@ -20,6 +20,8 @@ public sealed class FSendClient : IDisposable
     private readonly Uri _baseUri;
     private string _token = "";
     private volatile ClientWebSocket? _activeWs;
+    private readonly SemaphoreSlim _wsSendLock = new(1, 1);
+    private volatile bool _disposed;
 
     public string BaseUrl => _baseUri.ToString().TrimEnd('/');
     public string HostPort => $"{_baseUri.IdnHost}:{_baseUri.Port}";
@@ -28,7 +30,19 @@ public sealed class FSendClient : IDisposable
     {
         if (!UrlGuard.IsAllowedDeviceUrl(baseUrl, out _baseUri))
             throw new ArgumentException($"拒绝的设备地址：{baseUrl}");
-        _http = new HttpClient { BaseAddress = new Uri(BaseUrl + "/"), Timeout = TimeSpan.FromSeconds(30) };
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.None,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            MaxConnectionsPerServer = 8,
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+        };
+        _http = new HttpClient(handler, disposeHandler: true)
+        {
+            BaseAddress = new Uri(BaseUrl + "/"),
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         _http.DefaultRequestHeaders.ConnectionClose = false;
     }
 
@@ -43,12 +57,15 @@ public sealed class FSendClient : IDisposable
     private async Task<T?> GetJsonAsync<T>(string pathAndQuery, CancellationToken ct = default) where T : ApiResult
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        var effectiveToken = cts.Token;
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
             AddCommonHeaders(req);
-            using var resp = await _http.SendAsync(req, ct);
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var resp = await _http.SendAsync(req, effectiveToken);
+            var body = await resp.Content.ReadAsStringAsync(effectiveToken);
             Infrastructure.Log.Write("FSendClient.GET", $"{pathAndQuery} -> {(int)resp.StatusCode} {sw.ElapsedMilliseconds}ms len={body.Length}");
             if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"{resp.StatusCode} {pathAndQuery}");
             return JsonSerializer.Deserialize<T>(body, JsonOpts);
@@ -60,15 +77,18 @@ public sealed class FSendClient : IDisposable
         }
     }
 
-    private async Task<T?> PostJsonAsync<T>(string path, object payload, CancellationToken ct = default) where T : ApiResult
+    private async Task<T?> PostJsonAsync<T>(string path, object payload, CancellationToken ct = default, int timeoutSeconds = 30) where T : ApiResult
     {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        var effectiveToken = cts.Token;
         using var req = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = new StringContent(JsonSerializer.Serialize(payload, JsonOpts), Encoding.UTF8, "application/json")
         };
         AddCommonHeaders(req);
-        using var resp = await _http.SendAsync(req, ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
+        using var resp = await _http.SendAsync(req, effectiveToken);
+        var body = await resp.Content.ReadAsStringAsync(effectiveToken);
         if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"{resp.StatusCode} {path}");
         return JsonSerializer.Deserialize<T>(body, JsonOpts);
     }
@@ -85,12 +105,15 @@ public sealed class FSendClient : IDisposable
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Infrastructure.Log.Write("FSendClient", $"deviceInfo -> {BaseUrl}");
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        var effectiveToken = cts.Token;
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, "deviceInfo");
             AddCommonHeaders(req);
-            using var resp = await _http.SendAsync(req, ct);
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var resp = await _http.SendAsync(req, effectiveToken);
+            var body = await resp.Content.ReadAsStringAsync(effectiveToken);
             Infrastructure.Log.Write("FSendClient", $"deviceInfo <- {(int)resp.StatusCode} {sw.ElapsedMilliseconds}ms len={body.Length}");
             return JsonSerializer.Deserialize<DeviceInfoResult>(body, JsonOpts);
         }
@@ -262,31 +285,52 @@ public sealed class FSendClient : IDisposable
 
     // ---------- 下载 ----------
 
-    /// <summary>单文件下载流（调用方负责释放）。</summary>
+    private static readonly TimeSpan StreamIdleTimeout = TimeSpan.FromSeconds(90);
+
+    /// <summary>单文件下载流（调用方负责释放，内置 90s 无数据空闲超时与响应生命周期绑定）。</summary>
     public async Task<Stream> DownloadFileStreamAsync(string path, CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"file?path={Uri.EscapeDataString(path)}&download=true");
         AddCommonHeaders(req);
         var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStreamAsync(ct);
+        try
+        {
+            resp.EnsureSuccessStatusCode();
+            var inner = await resp.Content.ReadAsStreamAsync(ct);
+            return new IdleTimeoutStream(inner, resp, StreamIdleTimeout);
+        }
+        catch
+        {
+            resp.Dispose();
+            throw;
+        }
     }
 
     /// <summary>多文件/文件夹打包：创建 zip 任务，返回任务 id。</summary>
     public async Task<string> CreateZipDownloadAsync(IEnumerable<string> paths, CancellationToken ct = default)
     {
-        var r = await PostJsonAsync<DownloadTaskResult>("file/download", new { paths }, ct);
+        var r = await PostJsonAsync<DownloadTaskResult>("file/download", new { paths }, ct, timeoutSeconds: 60);
         EnsureOk(r, "创建打包下载");
         return r!.Id;
     }
 
+    /// <summary>打包下载流（调用方负责释放，内置 90s 无数据空闲超时与响应生命周期绑定）。</summary>
     public async Task<Stream> DownloadZipStreamAsync(string id, CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"file/download?id={Uri.EscapeDataString(id)}");
         AddCommonHeaders(req);
         var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStreamAsync(ct);
+        try
+        {
+            resp.EnsureSuccessStatusCode();
+            var inner = await resp.Content.ReadAsStreamAsync(ct);
+            return new IdleTimeoutStream(inner, resp, StreamIdleTimeout);
+        }
+        catch
+        {
+            resp.Dispose();
+            throw;
+        }
     }
 
     // ---------- 上传 ----------
@@ -328,11 +372,16 @@ public sealed class FSendClient : IDisposable
             }
         }
 
+        var stream = OpenLocal();
+        HttpContent content = progress is not null
+            ? new ProgressStreamContent(stream, progress)
+            : new StreamContent(stream);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
         using var req = new HttpRequestMessage(HttpMethod.Post, "upload")
         {
-            Content = new StreamContent(OpenLocal())
+            Content = content
         };
-        req.Content!.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         req.Headers.Add("fname", Uri.EscapeDataString(remoteName));
         req.Headers.Add("uploadTotalFiles", "1");
         req.Headers.Add("uploadFinishedFiles", "0");
@@ -344,25 +393,6 @@ public sealed class FSendClient : IDisposable
         if (!string.IsNullOrEmpty(targetFolder)) req.Headers.Add("path", Uri.EscapeDataString(targetFolder));
         req.Headers.Add("last", "true");
         AddCommonHeaders(req);
-
-        if (progress is not null && fi.Length > 0)
-        {
-            var buffer = new byte[256 * 1024];
-            var ms = new MemoryStream();
-            using (var src = OpenLocal())
-            {
-                long done = 0; int read;
-                while ((read = await src.ReadAsync(buffer, ct)) > 0)
-                {
-                    await ms.WriteAsync(buffer.AsMemory(0, read), ct);
-                    done += read;
-                    progress.Report((done, fi.Length));
-                }
-            }
-            ms.Position = 0;
-            req.Content = new StreamContent(ms);
-            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        }
 
         using var resp = await _http.SendAsync(req, ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
@@ -447,7 +477,9 @@ public sealed class FSendClient : IDisposable
         Action<bool> onConnected,
         CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        int retryDelay = 2000;
+        bool notifiedDisconnect = false;
+        while (!ct.IsCancellationRequested && !_disposed)
         {
             try
             {
@@ -455,64 +487,146 @@ public sealed class FSendClient : IDisposable
                 var wsUri = new UriBuilder(_baseUri) { Scheme = _baseUri.Scheme == "https" ? "wss" : "ws", Path = "/ws" }.Uri;
                 await ws.ConnectAsync(wsUri, ct);
                 _activeWs = ws;
+                Infrastructure.Log.Write("FSendClient.WS", $"connected {wsUri}");
 
                 using var heartbeat = new CancellationTokenSource();
-                var hbTask = Task.Run(async () =>
+                try
                 {
-                    var buf = Array.Empty<byte>();
-                    while (!heartbeat.IsCancellationRequested && ws.State == WebSocketState.Open)
+                    _ = Task.Run(async () =>
                     {
-                        try { await ws.SendAsync(buf, WebSocketMessageType.Text, true, heartbeat.Token); }
-                        catch { break; }
-                        await Task.Delay(1000, heartbeat.Token);
-                    }
-                }, CancellationToken.None);
-                onConnected(true);
-
-                var buffer = new byte[256 * 1024];
-                while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
-                {
-                    using var ms = new MemoryStream();
-                    WebSocketReceiveResult result;
-                    do
-                    {
-                        result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
-                        if (result.MessageType == WebSocketMessageType.Close)
+                        var buf = Array.Empty<byte>();
+                        while (!heartbeat.IsCancellationRequested && ws.State == WebSocketState.Open && !_disposed)
                         {
-                            await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-                            break;
+                            try
+                            {
+                                await _wsSendLock.WaitAsync(heartbeat.Token);
+                                try
+                                {
+                                    if (ws.State == WebSocketState.Open && !_disposed)
+                                        await ws.SendAsync(buf, WebSocketMessageType.Text, true, heartbeat.Token);
+                                }
+                                finally
+                                {
+                                    _wsSendLock.Release();
+                                }
+                                // 与官方网页端一致每 1s 发送空串心跳，避免触发手机端 NanoHTTPD 默认 5s 读超时断连
+                                await Task.Delay(1000, heartbeat.Token);
+                            }
+                            catch { break; }
                         }
-                        ms.Write(buffer, 0, result.Count);
-                    } while (!result.EndOfMessage);
+                    }, CancellationToken.None);
 
-                    if (result.MessageType == WebSocketMessageType.Close) break;
-                    if (ms.Length == 0) continue; // 心跳空串
+                    notifiedDisconnect = false;
+                    onConnected(true);
+                    retryDelay = 2000; // 连接成功，重置退避延迟
 
-                    var json = Encoding.UTF8.GetString(ms.ToArray());
-                    HandleWsMessage(json, onNewMessage, onMessageUpdated, onMessageDeleted, onMessagesCleared, onUploadProgress);
+                    var buffer = new byte[256 * 1024];
+                    while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested && !_disposed)
+                    {
+                        using var ms = new MemoryStream();
+                        WebSocketReceiveResult result;
+                        do
+                        {
+                            result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                            if (result.MessageType == WebSocketMessageType.Close)
+                            {
+                                Infrastructure.Log.Write("FSendClient.WS", $"server closed: {result.CloseStatus} {result.CloseStatusDescription}");
+                                await _wsSendLock.WaitAsync(CancellationToken.None);
+                                try
+                                {
+                                    if (ws.State == WebSocketState.Open || ws.State == WebSocketState.CloseReceived)
+                                        await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+                                }
+                                catch { }
+                                finally
+                                {
+                                    _wsSendLock.Release();
+                                }
+                                break;
+                            }
+                            ms.Write(buffer, 0, result.Count);
+                        } while (!result.EndOfMessage);
+
+                        if (result.MessageType == WebSocketMessageType.Close) break;
+                        if (ms.Length == 0) continue; // 心跳空串
+
+                        var json = Encoding.UTF8.GetString(ms.ToArray());
+                        HandleWsMessage(json, onNewMessage, onMessageUpdated, onMessageDeleted, onMessagesCleared, onUploadProgress);
+                    }
+                }
+                finally
+                {
+                    heartbeat.Cancel();
+                    _activeWs = null;
                 }
 
-                heartbeat.Cancel();
-                _activeWs = null;
-                onConnected(false);
+                if (!ct.IsCancellationRequested && !_disposed && !notifiedDisconnect)
+                {
+                    notifiedDisconnect = true;
+                    onConnected(false);
+                }
             }
-            catch (OperationCanceledException) { break; }
-            catch { onConnected(false); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposed) { break; }
+            catch (Exception ex)
+            {
+                Infrastructure.Log.Write("FSendClient.WS", $"disconnected: {ex.GetType().Name}: {ex.Message}");
+                if (!notifiedDisconnect)
+                {
+                    notifiedDisconnect = true;
+                    onConnected(false);
+                }
+            }
 
-            if (ct.IsCancellationRequested) break;
-            try { await Task.Delay(2000, ct); } catch { break; }
+            if (ct.IsCancellationRequested || _disposed) break;
+            try
+            {
+                // 适度指数退避（2s -> 4s -> 8s -> 15s），避免断网时空转消耗 CPU
+                await Task.Delay(retryDelay, ct);
+                retryDelay = Math.Min(15000, retryDelay * 2);
+            }
+            catch { break; }
         }
     }
 
-    /// <summary>通过活动 WebSocket 发送文本消息 {"text": ...}。</summary>
+    /// <summary>通过活动 WebSocket 发送文本消息 {"text": ...}（线程安全，与心跳互斥加锁）。</summary>
     public async Task SendTextAsync(string text, CancellationToken ct = default)
     {
+        if (_disposed) throw new ObjectDisposedException(nameof(FSendClient));
         var ws = _activeWs;
         if (ws is null || ws.State != WebSocketState.Open)
             throw new InvalidOperationException("WebSocket 未连接");
         var payload = JsonSerializer.Serialize(new { text }, JsonOpts);
         var bytes = Encoding.UTF8.GetBytes(payload);
-        await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+
+        await _wsSendLock.WaitAsync(ct);
+        try
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(FSendClient));
+            if (ws.State != WebSocketState.Open || _activeWs != ws)
+                throw new InvalidOperationException("WebSocket 未连接");
+            await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+        }
+        finally
+        {
+            _wsSendLock.Release();
+        }
+    }
+
+    /// <summary>探测屏幕投影流是否已开启。</summary>
+    public async Task<bool> IsScreenStreamOpenAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "isScreenStreamOpen");
+            AddCommonHeaders(req);
+            using var resp = await _http.SendAsync(req, ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return body.Contains("\"code\":0");
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void HandleWsMessage(
@@ -558,7 +672,153 @@ public sealed class FSendClient : IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _activeWs = null;
+        _http.Dispose();
+        _wsSendLock.Dispose();
+    }
+}
+
+/// <summary>带无数据空闲超时与 HttpResponseMessage 生命周期绑定的只读响应流。</summary>
+internal sealed class IdleTimeoutStream : Stream
+{
+    private readonly Stream _inner;
+    private readonly HttpResponseMessage _response;
+    private readonly TimeSpan _idleTimeout;
+
+    public IdleTimeoutStream(Stream inner, HttpResponseMessage response, TimeSpan idleTimeout)
+    {
+        _inner = inner;
+        _response = response;
+        _idleTimeout = idleTimeout;
+    }
+
+    public override bool CanRead => _inner.CanRead;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() => _inner.Flush();
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+    public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        => await ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(_idleTimeout);
+        try
+        {
+            return await _inner.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"传输超时：连续 {(int)_idleTimeout.TotalSeconds} 秒未收到数据");
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _inner.Dispose();
+            _response.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await _inner.DisposeAsync();
+        _response.Dispose();
+        await base.DisposeAsync();
+    }
+}
+
+/// <summary>带进度的流式 HttpContent，避免将整个大文件读入 MemoryStream 造成内存暴涨。</summary>
+public sealed class ProgressStreamContent : HttpContent
+{
+    private const long ProgressThrottleMs = 200;
+    private readonly Stream _stream;
+    private readonly int _bufferSize;
+    private readonly IProgress<(long done, long total)>? _progress;
+    private readonly long _totalLength;
+
+    public ProgressStreamContent(Stream stream, IProgress<(long done, long total)>? progress, int bufferSize = 256 * 1024)
+    {
+        _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _progress = progress;
+        _bufferSize = Math.Max(4096, bufferSize);
+        _totalLength = stream.CanSeek ? stream.Length : -1;
+    }
+
+    protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[_bufferSize];
+        long done = 0;
+        if (_stream.CanSeek)
+        {
+            _stream.Position = 0;
+        }
+
+        if (_totalLength == 0)
+        {
+            _progress?.Report((0, 0));
+            return;
+        }
+
+        var lastReportTick = 0L;
+        while (true)
+        {
+            var read = await _stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+            if (read <= 0) break;
+
+            await stream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            done += read;
+            var now = Environment.TickCount64;
+            if (_progress is not null && now - lastReportTick >= ProgressThrottleMs)
+            {
+                lastReportTick = now;
+                _progress.Report((done, _totalLength > 0 ? _totalLength : done));
+            }
+        }
+
+        if (_progress is not null && done > 0)
+        {
+            _progress.Report((done, _totalLength > 0 ? _totalLength : done));
+        }
+    }
+
+    protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+        => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+    protected override bool TryComputeLength(out long length)
+    {
+        if (_totalLength >= 0)
+        {
+            length = _totalLength;
+            return true;
+        }
+        length = 0;
+        return false;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _stream.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 }
 
 public class UploadProgressMsg

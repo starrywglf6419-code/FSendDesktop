@@ -30,9 +30,23 @@
             </StackPanel>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" x:Name="MsgScroll" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="MsgList" Spacing="10" Padding="0,8" />
-        </ScrollViewer>
+        <Grid Grid.Row="1">
+            <ScrollViewer x:Name="MsgScroll" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="MsgList" Spacing="10" Padding="0,8" />
+            </ScrollViewer>
+            <Border x:Name="CopyToast"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"
+                    Padding="12,6" CornerRadius="16"
+                    Background="{ThemeResource AppSurfaceBrush}"
+                    BorderBrush="{ThemeResource AppStrokeStrongBrush}" BorderThickness="1"
+                    IsHitTestVisible="False" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource AppAccentBrush}" />
+                    <TextBlock x:Name="CopyToastText" Text="已复制到剪贴板" FontSize="12"
+                               Foreground="{ThemeResource AppInkBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <Grid Grid.Row="2" ColumnSpacing="8">
             <Grid.ColumnDefinitions>

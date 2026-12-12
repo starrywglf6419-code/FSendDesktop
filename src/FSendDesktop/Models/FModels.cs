@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FSendDesktop.Models;
 
@@ -162,8 +163,16 @@ public class DeviceCandidate
     };
 }
 
+/// <summary>收藏设备记录（优先按 DeviceId 识别，退化按设备名/历史 URL 识别，支持跨 IP 自动更新）。</summary>
+public class FavoriteDevice
+{
+    public string? DeviceId { get; set; }
+    public string Name { get; set; } = "";
+    public string ConnectUrl { get; set; } = "";
+}
+
 /// <summary>相册条目（/album/list）。lastModified 为秒。</summary>
-public class AlbumEntry
+public class AlbumEntry : ObservableObject
 {
     [JsonPropertyName("albumId")] public string AlbumId { get; set; } = "";
     [JsonPropertyName("displayName")] public string DisplayName { get; set; } = "";

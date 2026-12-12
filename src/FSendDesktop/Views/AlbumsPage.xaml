@@ -3,6 +3,7 @@
     x:Class="FSendDesktop.Views.AlbumsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:FSendDesktop.ViewModels"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -71,6 +72,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="BackButton" Click="Back_Click" Padding="10,5">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -83,10 +85,47 @@
                                Foreground="{ThemeResource AppInkBrush}" />
                     <TextBlock x:Name="AlbumCountText" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
                                Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="分组：" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <ToggleButton x:Name="GYear" Content="年" Click="Granularity_Click" Tag="year" />
+                        <ToggleButton x:Name="GMonth" Content="月" Click="Granularity_Click" Tag="month" />
+                        <ToggleButton x:Name="GDay" Content="日" Click="Granularity_Click" Tag="day" />
+                        <Rectangle Width="1" Fill="{ThemeResource AppStrokeBrush}" Margin="4,4" />
+                        <Button x:Name="SortButton" ToolTipService.ToolTip="排序" AllowFocusOnInteraction="True">
+                            <FontIcon Glyph="&#xE8CB;" FontSize="14" />
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="SortMenuLive">
+                                    <ToggleMenuFlyoutItem x:Name="SortSizeItem" Text="大小" Tag="size" Click="SortItem_Click" />
+                                    <ToggleMenuFlyoutItem x:Name="SortTimeItem" Text="修改日期" Tag="time" Click="SortItem_Click" />
+                                    <MenuFlyoutSeparator />
+                                    <ToggleMenuFlyoutItem x:Name="SortAscItem" Text="升序" Tag="asc" Click="SortDirItem_Click" />
+                                    <ToggleMenuFlyoutItem x:Name="SortDescItem" Text="降序" Tag="desc" Click="SortDirItem_Click" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button x:Name="SelectAllButton" Click="SelectAll_Click" ToolTipService.ToolTip="全选（Ctrl+A）">
+                            <FontIcon Glyph="&#xE8E9;" FontSize="14" />
+                        </Button>
+                        <Button x:Name="RefreshButton" Click="Refresh_Click" ToolTipService.ToolTip="刷新">
+                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                        </Button>
+                    </StackPanel>
                 </Grid>
-                <GridView Grid.Row="1" x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
+                <GridView Grid.Row="1" x:Name="PhotoGrid" SelectionMode="Extended" IsItemClickEnabled="True"
                           ItemClick="PhotoGrid_ItemClick" RightTapped="PhotoGrid_RightTapped"
+                          SelectionChanged="PhotoGrid_SelectionChanged"
                           ContainerContentChanging="PhotoGrid_ContainerContentChanging">
+                    <GridView.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate x:DataType="vm:PhotoGroupVM">
+                                    <TextBlock Text="{x:Bind Label}" FontSize="18" FontWeight="SemiBold"
+                                               Margin="4,10,0,6" Foreground="{ThemeResource AppInkBrush}" />
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </GridView.GroupStyle>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:FileEntry"
                                       xmlns:local="using:FSendDesktop.Models">
@@ -108,6 +147,9 @@
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                 </GridView>
+                <TextBlock x:Name="EmptyPhotoText" Grid.Row="1" Text="相册里还没有内容"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{ThemeResource AppInkTertiaryBrush}" Visibility="Collapsed" />
                 <ProgressRing x:Name="ContentRing" Grid.Row="1" Width="40" Height="40" IsActive="False"
                               VerticalAlignment="Center" HorizontalAlignment="Center" />
             </Grid>

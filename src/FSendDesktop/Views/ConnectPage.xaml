@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="FSendDesktop.Views.ConnectPage"
+    NavigationCacheMode="Required"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:FSendDesktop.ViewModels"
@@ -36,16 +37,20 @@
         <!-- 已连接提示（横跨两列） -->
         <Border x:Name="ConnectedCard" Grid.Row="1" Visibility="Collapsed"
                 Background="{ThemeResource AppAccentSoftBrush}"
-                BorderBrush="{ThemeResource AppAccentBrush}" BorderThickness="1"
-                CornerRadius="{StaticResource CardRadius}" Padding="14,8">
+                BorderBrush="{ThemeResource AppAccentBrush}" BorderThickness="1.5"
+                CornerRadius="{StaticResource CardRadius}" Padding="14,10">
             <Grid>
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <FontIcon Glyph="&#xE8F1;" FontSize="15" Foreground="{ThemeResource AppAccentBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8F1;" FontSize="16" Foreground="{ThemeResource AppAccentBrush}" />
                     <TextBlock x:Name="ConnectedText" VerticalAlignment="Center" FontWeight="SemiBold"
                                Foreground="{ThemeResource AppInkBrush}" />
                 </StackPanel>
-                <Button Content="断开" x:Name="DisconnectButton" Click="Disconnect_Click"
-                        HorizontalAlignment="Right" Padding="14,4" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Button Content="进入文件" x:Name="EnterFilesButton" Click="EnterFiles_Click"
+                            Padding="12,4" Style="{StaticResource CoralButtonStyle}" />
+                    <Button Content="断开" x:Name="DisconnectButton" Click="Disconnect_Click"
+                            Padding="14,4" />
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -107,12 +112,12 @@
                               ContainerContentChanging="DeviceGrid_ContainerContentChanging">
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="vm:DeviceCardVM">
-                                <Border Width="272" Padding="14" CornerRadius="{StaticResource CardRadius}"
+                                <Border x:Name="CardBorder" Width="272" Padding="14" CornerRadius="{StaticResource CardRadius}"
                                         Background="{ThemeResource AppSurfaceBrush}"
                                         BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
+                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
@@ -132,7 +137,7 @@
                                             <TextBlock Text="{x:Bind Device.Name}" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                        FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
                                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                                <!-- 状态点/文字/转圈由 ContainerContentChanging 驱动（x:Bind 双联动绑定会让 codegen 崩溃） -->
+                                                <!-- 状态点/文字/转圈由 ContainerContentChanging 驱动 -->
                                                 <Ellipse x:Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" />
                                                 <TextBlock x:Name="StatusTextBlk" FontSize="11"
                                                            Foreground="{ThemeResource AppInkTertiaryBrush}" />
@@ -155,7 +160,7 @@
                               ContainerContentChanging="DeviceGrid_ContainerContentChanging">
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="vm:DeviceCardVM">
-                                <Border Width="272" Padding="14" CornerRadius="{StaticResource CardRadius}"
+                                <Border x:Name="CardBorder" Width="272" Padding="14" CornerRadius="{StaticResource CardRadius}"
                                         Background="{ThemeResource AppSurfaceBrush}"
                                         BorderBrush="{ThemeResource AppStrokeBrush}" BorderThickness="1">
                                     <Grid ColumnSpacing="10">
@@ -180,7 +185,7 @@
                                             <TextBlock Text="{x:Bind Device.Name}" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                        FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
                                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                                <!-- 状态点/文字/转圈由 ContainerContentChanging 驱动（x:Bind 双联动绑定会让 codegen 崩溃） -->
+                                                <!-- 状态点/文字/转圈由 ContainerContentChanging 驱动 -->
                                                 <Ellipse x:Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" />
                                                 <TextBlock x:Name="StatusTextBlk" FontSize="11"
                                                            Foreground="{ThemeResource AppInkTertiaryBrush}" />

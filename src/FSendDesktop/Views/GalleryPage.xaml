@@ -18,7 +18,7 @@
         <TextBlock Text="图库" FontSize="24" FontWeight="SemiBold"
                    Foreground="{ThemeResource AppInkBrush}" />
 
-        <!-- 过滤 chips：全部/图片/影片 × 年/月/日 -->
+        <!-- 过滤 chips：全部/图片/影片 × 年/月/日 × 仅 Camera × 多选 -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="14">
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <ToggleButton x:Name="FAll" Content="全部" IsChecked="True" Click="Filter_Click" Tag="all" />
@@ -33,6 +33,14 @@
                 <ToggleButton x:Name="GMonth" Content="月" IsChecked="True" Click="Granularity_Click" Tag="month" />
                 <ToggleButton x:Name="GDay" Content="日" Click="Granularity_Click" Tag="day" />
             </StackPanel>
+            <Rectangle Width="1" Fill="{ThemeResource AppStrokeBrush}" Margin="0,4" />
+            <ToggleButton x:Name="FCamera" Content="仅 Camera" Click="Camera_Click"
+                          ToolTipService.ToolTip="只显示 Camera 相册的照片和视频" />
+            <Rectangle Width="1" Fill="{ThemeResource AppStrokeBrush}" Margin="0,4" />
+            <ToggleButton x:Name="FMultiSelect" Content="多选" Click="MultiSelect_Click"
+                          ToolTipService.ToolTip="开启多选模式（也可按住 Ctrl/Shift 点击或框选），右键可批量移动或下载" />
+            <TextBlock x:Name="SelectionHintText" VerticalAlignment="Center" FontSize="12"
+                       Foreground="{ThemeResource AppInkTertiaryBrush}" Visibility="Collapsed" />
         </StackPanel>
 
         <!-- 时间线主体 + 右侧时间轴 -->
@@ -51,8 +59,9 @@
                            Foreground="{ThemeResource AppInkBrush}" />
             </Border>
 
-            <GridView x:Name="PhotoGrid" SelectionMode="Single" IsItemClickEnabled="True"
+            <GridView x:Name="PhotoGrid" SelectionMode="Extended" IsItemClickEnabled="True"
                       ItemClick="PhotoGrid_ItemClick" RightTapped="PhotoGrid_RightTapped"
+                      SelectionChanged="PhotoGrid_SelectionChanged"
                       ContainerContentChanging="PhotoGrid_ContainerContentChanging"
                       ItemsSource="{x:Bind GroupedPhotos.View, Mode=OneWay}">
                 <GridView.GroupStyle>

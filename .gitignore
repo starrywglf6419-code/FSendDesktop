@@ -7,3 +7,6 @@ research/
 *.msix
 AppPackages/
 .mimosa/
+
+BundleArtifacts/
+.winapp/

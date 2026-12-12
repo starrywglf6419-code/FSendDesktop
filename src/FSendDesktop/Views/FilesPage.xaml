@@ -22,14 +22,14 @@
         </MenuFlyout>
     </Page.Resources>
 
-    <Grid Padding="{StaticResource PagePadding}" ColumnSpacing="16">
+    <Grid x:Name="RootGrid" Padding="{StaticResource PagePadding}" ColumnSpacing="16" SizeChanged="Page_SizeChanged">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="212" />
+            <ColumnDefinition x:Name="SideColumn" Width="212" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
         <!-- 侧栏：位置 + 分类 -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="SidePane" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="4">
                 <TextBlock Text="位置" Foreground="{ThemeResource AppInkTertiaryBrush}"
                            FontSize="12" FontWeight="SemiBold" Margin="12,4,0,6" />
@@ -70,21 +70,28 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 工具栏 -->
+            <!-- 工具栏（面包屑自适应收缩，确保右侧搜索框与图标按钮永不被裁切） -->
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button x:Name="UpButton" Click="Up_Click" ToolTipService.ToolTip="上一级">
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SideToggleButton" Click="SideToggle_Click" ToolTipService.ToolTip="收起侧栏">
+                        <FontIcon x:Name="SideToggleIcon" Glyph="&#xE89F;" FontSize="14" />
+                    </Button>
+                    <Button x:Name="UpButton" Grid.Column="1" Click="Up_Click" ToolTipService.ToolTip="上一级">
                         <FontIcon Glyph="&#xE72B;" FontSize="14" />
                     </Button>
                     <!-- 面包屑地址栏 -->
-                    <ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"
-                                  HorizontalScrollMode="Enabled" MaxWidth="360">
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"
+                                  HorizontalScrollMode="Enabled" MaxWidth="360" HorizontalAlignment="Left">
                         <ItemsControl x:Name="BreadcrumbBar" ItemsSource="{x:Bind Breadcrumbs}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -104,12 +111,12 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                </StackPanel>
+                </Grid>
 
-                <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" QueryIcon="Find"
-                                PlaceholderText="搜索文件" Width="220"
+                <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" QueryIcon="Find"
+                                PlaceholderText="搜索文件" Width="190"
                                 QuerySubmitted="SearchBox_QuerySubmitted" />
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
                     <Button ToolTipService.ToolTip="排序" AllowFocusOnInteraction="True">
                         <FontIcon Glyph="&#xE8CB;" FontSize="14" />
                         <Button.Flyout>
@@ -206,6 +213,7 @@
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="52"
                                                   Foreground="{ThemeResource AppAccentBrush}" />
                                         <Image DataContextChanged="ThumbImage_DataContextChanged" Unloaded="ThumbImage_Unloaded"
+                                               Visibility="Collapsed"
                                                Stretch="Uniform" MaxHeight="116" MaxWidth="134"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Grid>

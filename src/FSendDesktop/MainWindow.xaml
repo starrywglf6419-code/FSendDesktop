@@ -24,12 +24,15 @@
 
         <NavigationView x:Name="Nav"
                         Grid.Row="1"
-                        PaneDisplayMode="Left"
+                        PaneDisplayMode="Auto"
+                        CompactModeThresholdWidth="500"
+                        ExpandedModeThresholdWidth="860"
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         IsTitleBarAutoPaddingEnabled="False"
                         OpenPaneLength="162"
-                        SelectionChanged="Nav_SelectionChanged">
+                        SelectionChanged="Nav_SelectionChanged"
+                        ItemInvoked="Nav_ItemInvoked">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="连接" Tag="connect" IsSelected="True">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE704;" /></NavigationViewItem.Icon>
@@ -47,17 +50,14 @@
                 <NavigationViewItem Content="搜索" Tag="search">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE721;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="传输" Tag="transfers">
-                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
                 <NavigationViewItemSeparator />
                 <NavigationViewItem Content="消息" Tag="messages">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="已接收" Tag="received">
+                <NavigationViewItem Content="传输" Tag="transfers">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="投影" Tag="screen">
+                <NavigationViewItem Content="投影" Tag="screen" SelectsOnInvoked="False">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItemSeparator />
@@ -87,7 +87,12 @@
                     <Frame x:Name="RootFrame" />
                     <InfoBar x:Name="TopBanner" VerticalAlignment="Top" Margin="24,8,24,0"
                              IsOpen="False" Severity="Informational" IsClosable="True"
-                             Closed="Banner_Closed" />
+                             Closed="Banner_Closed">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="BannerActionBtn" Content="复制详情" Visibility="Collapsed"
+                                    Click="BannerActionBtn_Click" Padding="10,4" CornerRadius="4" FontSize="12" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
                 </Grid>
             </NavigationView.Content>
         </NavigationView>

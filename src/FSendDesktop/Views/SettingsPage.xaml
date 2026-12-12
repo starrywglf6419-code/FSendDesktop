@@ -58,6 +58,28 @@
                                   OffContent="自动连接收藏设备" Toggled="AutoConnect_Toggled" />
                     <TextBlock Text="启动软件时自动连接第一个在线的收藏设备（右键连接页卡片可收藏设备）"
                                FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" TextWrapping="Wrap" />
+                    <ToggleSwitch x:Name="AutoStartSwitch" OnContent="开机自动启动"
+                                  OffContent="开机自动启动" Toggled="AutoStart_Toggled" />
+                    <TextBlock x:Name="AutoStartHintText" Visibility="Collapsed"
+                               FontSize="12" Foreground="{ThemeResource AppInkTertiaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 诊断日志 -->
+            <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16"
+                    Margin="0,0,0,8">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="诊断日志" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
+                    <TextBlock x:Name="LogSummaryText" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{ThemeResource AppInkSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="打开日志文件夹" Click="OpenLogFolder_Click" />
+                        <Button Content="复制最近日志" Click="CopyRecentLogs_Click" />
+                        <Button Content="清空日志" Click="ClearLogs_Click" />
+                    </StackPanel>
+                    <TextBlock x:Name="LogActionStatusText" FontSize="12" Visibility="Collapsed"
+                               Foreground="{ThemeResource AppAccentBrush}" />
                 </StackPanel>
             </Border>
 
@@ -109,14 +131,87 @@
             <!-- 关于 -->
             <Border Background="{ThemeResource AppSurfaceBrush}" BorderBrush="{ThemeResource AppStrokeBrush}"
                     BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="16">
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="12">
                     <TextBlock Text="关于" FontWeight="SemiBold" Foreground="{ThemeResource AppInkBrush}" />
-                    <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}"
-                               TextWrapping="Wrap">
-文件闪传桌面客户端 · 非官方个人复刻版<LineBreak />
-与手机端 App（fsend.cn）通过局域网直连传输，数据不经过云端服务器。<LineBreak />
-设备发现与官方网页同源：云端注册表 + 局域网扫描 + 手动连接。
-                    </TextBlock>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="文件闪传 桌面客户端" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppInkBrush}" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Padding="8,2" CornerRadius="10"
+                                Background="{ThemeResource AppAccentSoftBrush}"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="AppVersionText" Text="v1.3.1" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource AppAccentBrush}" />
+                        </Border>
+                    </Grid>
+
+                    <Grid ColumnSpacing="24" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="作者" FontSize="13" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <TextBlock Grid.Column="1" Text="Xiaofeng" FontSize="13" Foreground="{ThemeResource AppInkBrush}" />
+                        <TextBlock Grid.Row="1" Text="更新日期" FontSize="13" Foreground="{ThemeResource AppInkTertiaryBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="2026-12-11" FontSize="13" Foreground="{ThemeResource AppInkBrush}" />
+                    </Grid>
+
+                    <Expander Header="更新历史" IsExpanded="False"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="12" Padding="0,4,0,4">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="v1.3.1 · 2026-12-11" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AppInkBrush}" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 重构大文件与大批量打包为流式 .part 传输，显著提升传输速度与稳定性" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 新增异步轮转诊断日志及设置页日志查看、复制与清空工具" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 新增设置页开机自动启动开关，优化媒体查看器置前台对抗体验" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 相册内页支持按年/月/日分组、按大小/日期排序及全选/刷新操作" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 图库与相册支持右键移动/复制到相册弹窗" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="v1.3.0 · 2026-12-10" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AppInkBrush}" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 消息页新增本地缓存，进入页面秒开历史消息并后台静默同步" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 修复文件页网格视图文件夹缩略图串用问题，新增侧栏收起与响应式布局" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 合并「传输」与「已接收」为统一传输页，补齐搜索页工具栏与快捷操作" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 修复投影窗口打开被主窗口遮挡及媒体查看器删除同步问题，支持切页记住上次位置" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="v1.2.8" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AppInkBrush}" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 消息页支持全文复制、划选文字悬浮操作栏与图片/文件剪贴板复制" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 优化多网卡局域网设备发现与自动连接体验" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="v1.2.7" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AppInkBrush}" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource AppInkSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="• 新增文件页键盘快捷键、内置媒体查看器与多文件打包下载" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </Border>
         </StackPanel>

@@ -1,24 +1,59 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using FSendDesktop.Infrastructure;
 using FSendDesktop.Models;
 
 namespace FSendDesktop.ViewModels;
 
 /// <summary>侧栏条目（位置 / 分类）。</summary>
-public class SideEntryVM
+public class SideEntryVM : ObservableObject
 {
-    public string Title { get; set; } = "";
-    public string Glyph { get; set; } = "\uE7C3";
+    private string _title = "";
+    public string Title
+    {
+        get => _title;
+        set => SetProperty(ref _title, value);
+    }
+
+    private string _glyph = "\uE7C3";
+    public string Glyph
+    {
+        get => _glyph;
+        set => SetProperty(ref _glyph, value);
+    }
+
     /// <summary>位置模式：目标路径；分类模式：分类键。</summary>
-    public string? Path { get; set; }
-    public string? Category { get; set; }
+    private string? _path;
+    public string? Path
+    {
+        get => _path;
+        set => SetProperty(ref _path, value);
+    }
+
+    private string? _category;
+    public string? Category
+    {
+        get => _category;
+        set => SetProperty(ref _category, value);
+    }
 }
 
 /// <summary>面包屑条目。</summary>
-public class CrumbVM
+public class CrumbVM : ObservableObject
 {
-    public string Title { get; set; } = "";
+    private string _title = "";
+    public string Title
+    {
+        get => _title;
+        set => SetProperty(ref _title, value);
+    }
+
     /// <summary>目标路径；null 表示当前层级（不可点）。</summary>
-    public string? Path { get; set; }
+    private string? _path;
+    public string? Path
+    {
+        get => _path;
+        set => SetProperty(ref _path, value);
+    }
 }
 
 /// <summary>图库时间线分组（年/月/日）——继承 List 以满足 CollectionViewSource 分组约定。</summary>
@@ -28,7 +63,7 @@ public class PhotoGroupVM : List<FSendDesktop.Models.FileEntry>
 }
 
 /// <summary>文件条目视图模型。</summary>
-public class FileItemVM
+public class FileItemVM : ObservableObject
 {
     public FileEntry Entry { get; }
 

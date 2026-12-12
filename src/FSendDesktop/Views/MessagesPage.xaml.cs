@@ -5,8 +5,12 @@ using FSendDesktop.ViewModels;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 
@@ -17,6 +21,11 @@ public sealed partial class MessagesPage : Page
 {
     private MainWindow? Owner => WindowHelper.FindOwnerWindow(this);
     private DeviceSession? Session => Owner?.Session;
+    private DeviceSession? _subscribedSession;
+    private string? _deviceKey;
+    private List<MessageItem> _currentMessages = new();
+    private CancellationTokenSource? _pageCts;
+    private bool _isUnloaded;
 
     public MessagesPage()
     {
@@ -40,6 +49,11 @@ public sealed partial class MessagesPage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _isUnloaded = false;
+        _pageCts?.Cancel();
+        _pageCts?.Dispose();
+        _pageCts = new CancellationTokenSource();
+
         if (Session is null)
         {
             ConnText.Text = "未连接设备";
@@ -47,6 +61,9 @@ public sealed partial class MessagesPage : Page
             return;
         }
         var s = Session;
+        _subscribedSession = s;
+        _deviceKey = MessageCache.GetDeviceKey(s);
+
         s.MessageReceived += OnMessageReceived;
         s.MessageUpdated += OnMessageUpdated;
         s.MessageDeleted += OnMessageDeleted;
@@ -54,53 +71,201 @@ public sealed partial class MessagesPage : Page
         s.ConnectedChanged += OnConnectedChanged;
         OnConnectedChanged(s.IsConnected);
 
-        await RebuildAsync();
+        // 1) 立即同步加载本地缓存并渲染（零等待秒显历史消息）
+        var cached = MessageCache.Load(_deviceKey);
+        if (cached.Count > 0)
+        {
+            _currentMessages = DeduplicateMessages(cached);
+            RenderMessages(_currentMessages);
+        }
+
+        // 2) 后台静默向手机拉取最新消息，仅在有新增/变化时更新 UI 并回写缓存
+        await RefreshFromServerAsync(s, _pageCts.Token);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (Session is not { } s) return;
-        s.MessageReceived -= OnMessageReceived;
-        s.MessageUpdated -= OnMessageUpdated;
-        s.MessageDeleted -= OnMessageDeleted;
-        s.MessagesCleared -= OnMessagesCleared;
-        s.ConnectedChanged -= OnConnectedChanged;
+        _isUnloaded = true;
+        _pageCts?.Cancel();
+        _pageCts?.Dispose();
+        _pageCts = null;
+
+        if (_rebuildTimer is not null)
+        {
+            _rebuildTimer.Stop();
+            _rebuildTimer = null;
+        }
+        if (_toastTimer is not null)
+        {
+            _toastTimer.Stop();
+            _toastTimer = null;
+        }
+
+        if (_subscribedSession is { } s)
+        {
+            s.MessageReceived -= OnMessageReceived;
+            s.MessageUpdated -= OnMessageUpdated;
+            s.MessageDeleted -= OnMessageDeleted;
+            s.MessagesCleared -= OnMessagesCleared;
+            s.ConnectedChanged -= OnConnectedChanged;
+            _subscribedSession = null;
+        }
+
+        MsgList.Children.Clear();
+        _currentMessages.Clear();
     }
 
     private void OnConnectedChanged(bool ok)
     {
         DispatcherQueue.TryEnqueue(() =>
-            ConnText.Text = ok ? $"已连接 {Session?.Info?.DeviceName}" : "重连中…");
+        {
+            if (!_isUnloaded)
+                ConnText.Text = ok ? $"已连接 {Session?.Info?.DeviceName}" : "重连中…";
+        });
     }
 
-    // WS 推送统一走防抖重建（服务器是唯一事实源）
-    private void OnMessageReceived(MessageItem m) => DispatcherQueue.TryEnqueue(DebouncedRebuild);
-    private void OnMessageUpdated(MessageItem m) => DispatcherQueue.TryEnqueue(DebouncedRebuild);
-    private void OnMessageDeleted(long id) => DispatcherQueue.TryEnqueue(DebouncedRebuild);
-    private void OnMessagesCleared() => DispatcherQueue.TryEnqueue(DebouncedRebuild);
+    // WS 推送先即时更新本地缓存，再防抖向服务器对齐
+    private void OnMessageReceived(MessageItem m) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isUnloaded) return;
+        UpsertCachedMessage(m);
+        DebouncedRebuild();
+    });
+    private void OnMessageUpdated(MessageItem m) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isUnloaded) return;
+        UpsertCachedMessage(m);
+        DebouncedRebuild();
+    });
+    private void OnMessageDeleted(long id) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isUnloaded) return;
+        if (_currentMessages.RemoveAll(x => x.Id == id) > 0 && _deviceKey is not null)
+            _ = MessageCache.SaveAsync(_deviceKey, _currentMessages);
+        DebouncedRebuild();
+    });
+    private void OnMessagesCleared() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_isUnloaded) return;
+        _currentMessages.Clear();
+        if (_deviceKey is not null)
+            MessageCache.Clear(_deviceKey);
+        DebouncedRebuild();
+    });
 
     private DispatcherQueueTimer? _rebuildTimer;
+    private DispatcherQueueTimer? _toastTimer;
     private void DebouncedRebuild()
     {
-        _rebuildTimer?.Stop();
-        _rebuildTimer = DispatcherQueue.CreateTimer();
-        _rebuildTimer.Interval = TimeSpan.FromMilliseconds(250);
-        _rebuildTimer.Tick += (_, _) => { _rebuildTimer?.Stop(); _ = RebuildAsync(); };
+        if (_isUnloaded) return;
+        if (_rebuildTimer is null)
+        {
+            _rebuildTimer = DispatcherQueue.CreateTimer();
+            _rebuildTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _rebuildTimer.Tick += (_, _) => { _rebuildTimer?.Stop(); _ = RebuildAsync(); };
+        }
+        else
+        {
+            _rebuildTimer.Stop();
+        }
         _rebuildTimer.Start();
     }
 
-    private async Task RebuildAsync()
+    private Task RebuildAsync()
     {
-        if (Session is not { } s) return;
+        if (_isUnloaded || Session is not { } s) return Task.CompletedTask;
+        return RefreshFromServerAsync(s, _pageCts?.Token ?? CancellationToken.None);
+    }
+
+    private async Task RefreshFromServerAsync(DeviceSession s, CancellationToken ct)
+    {
         try
         {
-            var list = await s.Client.GetMessageListAsync();
-            MsgList.Children.Clear();
-            var items = list?.MessageList ?? new();
-            foreach (var m in items) AddMessageRow(m, scroll: false);
-            ScrollToEnd();
+            var list = await s.Client.GetMessageListAsync(ct);
+            if (ct.IsCancellationRequested || _isUnloaded || list is null) return;
+
+            var incoming = DeduplicateMessages(list.MessageList ?? new());
+            if (AreMessagesEqual(_currentMessages, incoming) && MsgList.Children.Count > 0)
+                return;
+
+            _currentMessages = incoming;
+            RenderMessages(incoming);
+
+            if (_deviceKey is not null)
+                _ = MessageCache.SaveAsync(_deviceKey, incoming);
         }
+        catch (OperationCanceledException) { }
         catch { }
+    }
+
+    private void RenderMessages(IReadOnlyList<MessageItem> items)
+    {
+        MsgList.Children.Clear();
+        foreach (var m in items) AddMessageRow(m, scroll: false);
+        ScrollToEnd();
+    }
+
+    private void UpsertCachedMessage(MessageItem m)
+    {
+        if (m.Id > 0)
+        {
+            var idx = _currentMessages.FindIndex(x => x.Id == m.Id);
+            if (idx >= 0)
+                _currentMessages[idx] = m;
+            else
+                _currentMessages.Add(m);
+        }
+        else
+        {
+            _currentMessages.Add(m);
+        }
+
+        if (_deviceKey is not null)
+            _ = MessageCache.SaveAsync(_deviceKey, _currentMessages);
+    }
+
+    private static List<MessageItem> DeduplicateMessages(IReadOnlyList<MessageItem> source)
+    {
+        if (source.Count <= 1) return source.ToList();
+        var result = new List<MessageItem>(source.Count);
+        var idToIndex = new Dictionary<long, int>();
+        foreach (var item in source)
+        {
+            if (item.Id > 0 && idToIndex.TryGetValue(item.Id, out var existingIdx))
+            {
+                result[existingIdx] = item;
+            }
+            else
+            {
+                if (item.Id > 0) idToIndex[item.Id] = result.Count;
+                result.Add(item);
+            }
+        }
+        return result;
+    }
+
+    private static bool AreMessagesEqual(IReadOnlyList<MessageItem> a, IReadOnlyList<MessageItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.Id != y.Id
+                || x.Type != y.Type
+                || x.FileSize != y.FileSize
+                || x.Timestamp != y.Timestamp
+                || x.UploadFinished != y.UploadFinished
+                || !string.Equals(x.From, y.From, StringComparison.Ordinal)
+                || !string.Equals(x.Text, y.Text, StringComparison.Ordinal)
+                || !string.Equals(x.FileName, y.FileName, StringComparison.Ordinal)
+                || !string.Equals(x.RemoteFilePath, y.RemoteFilePath, StringComparison.Ordinal)
+                || !string.Equals(x.FormattedDate, y.FormattedDate, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Brush PcBrush() => Application.Current.Resources.TryGetValue("AppAccentSoftBrush", out var v)
@@ -114,15 +279,23 @@ public sealed partial class MessagesPage : Page
     {
         bool fromPc = m.From == "pc";
         var body = new StackPanel { Spacing = 6 };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        UIElement? mediaTapTarget = null;
+        MenuFlyout? bubbleContextFlyout = null;
 
         if (m.Type == 0)
         {
-            body.Children.Add(new TextBlock
+            var fullText = m.Text ?? "";
+            var textBlock = BuildSelectableMessageText(fullText);
+            body.Children.Add(textBlock);
+
+            var copyBtn = CreateBubbleActionButton("复制", "\uE8C8");
+            copyBtn.Click += async (_, _) =>
             {
-                Text = m.Text ?? "",
-                TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 380,
-            });
+                if (await CopyTextWithFeedbackAsync(fullText, "已复制全文"))
+                    ShowButtonCopiedFeedback(copyBtn, "复制", "\uE8C8");
+            };
+            actions.Children.Add(copyBtn);
         }
         else
         {
@@ -140,11 +313,12 @@ public sealed partial class MessagesPage : Page
                     Child = new Image { Stretch = Stretch.UniformToFill }
                 };
                 body.Children.Add(preview);
-                LoadBubbleThumb((Image)preview.Child, m);
+                LoadBubbleThumb((Image)preview.Child, m, _pageCts?.Token ?? CancellationToken.None);
+                mediaTapTarget = preview;
             }
             else
             {
-                body.Children.Add(new StackPanel
+                var fileRow = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 10,
@@ -167,7 +341,39 @@ public sealed partial class MessagesPage : Page
                             MaxWidth = 320, TextWrapping = TextWrapping.Wrap,
                         }
                     }
-                });
+                };
+                body.Children.Add(fileRow);
+                mediaTapTarget = fileRow;
+            }
+
+            bool readyToCopy = !string.IsNullOrEmpty(m.RemoteFilePath) && m.UploadFinished != false;
+            if (readyToCopy)
+            {
+                var copyLabel = isImage ? "复制图片" : "复制文件";
+                var copyGlyph = isImage ? "\uE91B" : "\uE8C8";
+                var copyMediaBtn = CreateBubbleActionButton(copyLabel, copyGlyph);
+                copyMediaBtn.Click += async (_, _) => await CopyMediaMessageAsync(m, isImage, copyMediaBtn, copyLabel, copyGlyph);
+                actions.Children.Add(copyMediaBtn);
+
+                var copyPathBtn = CreateBubbleActionButton("复制路径", "\uE71B");
+                copyPathBtn.Click += async (_, _) =>
+                {
+                    if (await CopyTextWithFeedbackAsync(m.RemoteFilePath!, "已复制路径"))
+                        ShowButtonCopiedFeedback(copyPathBtn, "复制路径", "\uE71B");
+                };
+                actions.Children.Add(copyPathBtn);
+
+                bubbleContextFlyout = BuildMediaContextFlyout(m, isImage, copyMediaBtn, copyLabel, copyGlyph);
+            }
+            else if (!string.IsNullOrEmpty(m.FileName))
+            {
+                var copyNameBtn = CreateBubbleActionButton("复制文件名", "\uE8C8");
+                copyNameBtn.Click += async (_, _) =>
+                {
+                    if (await CopyTextWithFeedbackAsync(m.FileName!, "已复制文件名"))
+                        ShowButtonCopiedFeedback(copyNameBtn, "复制文件名", "\uE8C8");
+                };
+                actions.Children.Add(copyNameBtn);
             }
         }
 
@@ -176,9 +382,17 @@ public sealed partial class MessagesPage : Page
             Text = (fromPc ? "我" : "手机") + " · " + (m.FormattedDate ?? "")
                    + (m.Type == 1 ? (m.UploadFinished == false ? " · 传输中" : fromPc ? " · 已发送" : " · 已完成") : ""),
             FontSize = 11,
-            Opacity = 0.6
+            Opacity = 0.6,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        body.Children.Add(meta);
+        var footer = new Grid { ColumnSpacing = 8 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(meta, 0);
+        Grid.SetColumn(actions, 1);
+        footer.Children.Add(meta);
+        footer.Children.Add(actions);
+        body.Children.Add(footer);
 
         var bubble = new Border
         {
@@ -189,13 +403,14 @@ public sealed partial class MessagesPage : Page
             Padding = new Thickness(12, 8, 12, 8),
             HorizontalAlignment = fromPc ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             MaxWidth = 440,
-            Child = body
+            Child = body,
+            ContextFlyout = bubbleContextFlyout
         };
 
-        // 媒体消息点击 → 查看器（服务器端已有路径时）
-        if (m.Type == 1 && !string.IsNullOrEmpty(m.RemoteFilePath))
+        // 媒体消息点击预览/下载仅绑定在媒体区域，避免误触底部复制按钮
+        if (m.Type == 1 && !string.IsNullOrEmpty(m.RemoteFilePath) && mediaTapTarget is not null)
         {
-            bubble.Tapped += async (_, _) =>
+            mediaTapTarget.Tapped += async (_, _) =>
             {
                 if (Session is null) return;
                 var entry = new FileEntry
@@ -216,18 +431,285 @@ public sealed partial class MessagesPage : Page
         if (scroll) ScrollToEnd();
     }
 
-    private async void LoadBubbleThumb(Image img, MessageItem m)
+    private TextBlock BuildSelectableMessageText(string fullText)
     {
-        if (Session is null || m.RemoteFilePath is null) return;
+        var tb = new TextBlock
+        {
+            Text = fullText,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 380,
+            IsTextSelectionEnabled = true
+        };
+
+        var selectionFlyout = new CommandBarFlyout { AlwaysExpanded = false };
+        var copySelBtn = new AppBarButton
+        {
+            Label = "复制选中",
+            Icon = new FontIcon { Glyph = "\uE8C8" }
+        };
+        copySelBtn.Click += async (_, _) =>
+        {
+            var sel = tb.SelectedText;
+            selectionFlyout.Hide();
+            if (!string.IsNullOrEmpty(sel))
+                await CopyTextWithFeedbackAsync(sel, "已复制选中文字");
+        };
+        var copyAllBtn = new AppBarButton
+        {
+            Label = "复制全文",
+            Icon = new FontIcon { Glyph = "\uE8A7" }
+        };
+        copyAllBtn.Click += async (_, _) =>
+        {
+            selectionFlyout.Hide();
+            await CopyTextWithFeedbackAsync(fullText, "已复制全文");
+        };
+        var selectAllBtn = new AppBarButton
+        {
+            Label = "全选",
+            Icon = new FontIcon { Glyph = "\uE8B3" }
+        };
+        selectAllBtn.Click += (_, _) => tb.SelectAll();
+
+        selectionFlyout.PrimaryCommands.Add(copySelBtn);
+        selectionFlyout.PrimaryCommands.Add(copyAllBtn);
+        selectionFlyout.PrimaryCommands.Add(selectAllBtn);
+        tb.SelectionFlyout = selectionFlyout;
+
+        var ctxMenu = new MenuFlyout();
+        var ctxCopySel = new MenuFlyoutItem { Text = "复制选中文字", Icon = new FontIcon { Glyph = "\uE8C8" } };
+        ctxCopySel.Click += async (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(tb.SelectedText))
+                await CopyTextWithFeedbackAsync(tb.SelectedText, "已复制选中文字");
+        };
+        var ctxCopyAll = new MenuFlyoutItem { Text = "复制全文", Icon = new FontIcon { Glyph = "\uE8A7" } };
+        ctxCopyAll.Click += async (_, _) => await CopyTextWithFeedbackAsync(fullText, "已复制全文");
+        var ctxSelectAll = new MenuFlyoutItem { Text = "全选", Icon = new FontIcon { Glyph = "\uE8B3" } };
+        ctxSelectAll.Click += (_, _) => tb.SelectAll();
+        ctxMenu.Items.Add(ctxCopySel);
+        ctxMenu.Items.Add(ctxCopyAll);
+        ctxMenu.Items.Add(new MenuFlyoutSeparator());
+        ctxMenu.Items.Add(ctxSelectAll);
+        ctxMenu.Opening += (_, _) => ctxCopySel.IsEnabled = !string.IsNullOrEmpty(tb.SelectedText);
+        tb.ContextFlyout = ctxMenu;
+
+        tb.PointerReleased += (_, e) =>
+        {
+            var pos = e.GetCurrentPoint(tb).Position;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!string.IsNullOrEmpty(tb.SelectedText) && !selectionFlyout.IsOpen)
+                {
+                    selectionFlyout.ShowAt(tb, new FlyoutShowOptions
+                    {
+                        Position = pos,
+                        Placement = FlyoutPlacementMode.TopEdgeAlignedLeft,
+                        ShowMode = FlyoutShowMode.Transient
+                    });
+                }
+            });
+        };
+
+        tb.SelectionChanged += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(tb.SelectedText) && selectionFlyout.IsOpen)
+                selectionFlyout.Hide();
+        };
+
+        tb.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.C
+                && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)
+                && !string.IsNullOrEmpty(tb.SelectedText))
+            {
+                e.Handled = true;
+                await CopyTextWithFeedbackAsync(tb.SelectedText, "已复制选中文字");
+            }
+        };
+
+        return tb;
+    }
+
+    private MenuFlyout BuildMediaContextFlyout(MessageItem m, bool isImage, Button targetBtn, string defaultLabel, string defaultGlyph)
+    {
+        var menu = new MenuFlyout();
+        var copyMedia = new MenuFlyoutItem
+        {
+            Text = defaultLabel,
+            Icon = new FontIcon { Glyph = defaultGlyph }
+        };
+        copyMedia.Click += async (_, _) => await CopyMediaMessageAsync(m, isImage, targetBtn, defaultLabel, defaultGlyph);
+        menu.Items.Add(copyMedia);
+
+        if (!string.IsNullOrEmpty(m.RemoteFilePath))
+        {
+            var copyPath = new MenuFlyoutItem { Text = "复制路径", Icon = new FontIcon { Glyph = "\uE71B" } };
+            copyPath.Click += async (_, _) => await CopyTextWithFeedbackAsync(m.RemoteFilePath!, "已复制路径");
+            menu.Items.Add(copyPath);
+        }
+        if (!string.IsNullOrEmpty(m.FileName))
+        {
+            var copyName = new MenuFlyoutItem { Text = "复制文件名", Icon = new FontIcon { Glyph = "\uE8C8" } };
+            copyName.Click += async (_, _) => await CopyTextWithFeedbackAsync(m.FileName!, "已复制文件名");
+            menu.Items.Add(copyName);
+        }
+        return menu;
+    }
+
+    private static Button CreateBubbleActionButton(string label, string glyph)
+    {
+        return new Button
+        {
+            Padding = new Thickness(7, 3, 7, 3),
+            MinHeight = 0,
+            MinWidth = 0,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Content = BuildButtonContent(label, glyph)
+        };
+    }
+
+    private static StackPanel BuildButtonContent(string label, string glyph) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 4,
+        Children =
+        {
+            new FontIcon { Glyph = glyph, FontSize = 11, Opacity = 0.75 },
+            new TextBlock { Text = label, FontSize = 11, Opacity = 0.8 }
+        }
+    };
+
+    private async void ShowButtonCopiedFeedback(Button btn, string restoreLabel, string restoreGlyph)
+    {
+        btn.Content = BuildButtonContent("已复制", "\uE73E");
+        try
+        {
+            await Task.Delay(1800, _pageCts?.Token ?? CancellationToken.None);
+            if (!_isUnloaded)
+                btn.Content = BuildButtonContent(restoreLabel, restoreGlyph);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void ShowCopyToast(string message)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            CopyToastText.Text = message;
+            CopyToast.Visibility = Visibility.Visible;
+            if (_toastTimer is null)
+            {
+                _toastTimer = DispatcherQueue.CreateTimer();
+                _toastTimer.Interval = TimeSpan.FromMilliseconds(1600);
+                _toastTimer.Tick += (_, _) =>
+                {
+                    _toastTimer?.Stop();
+                    CopyToast.Visibility = Visibility.Collapsed;
+                };
+            }
+            else
+            {
+                _toastTimer.Stop();
+            }
+            _toastTimer.Start();
+        });
+    }
+
+    private async Task<bool> CopyTextWithFeedbackAsync(string text, string toastMsg)
+    {
+        var ok = await TrySetClipboardAsync(() =>
+        {
+            var pkg = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            pkg.SetText(text);
+            return pkg;
+        });
+        if (ok) ShowCopyToast(toastMsg);
+        return ok;
+    }
+
+    private async Task CopyMediaMessageAsync(MessageItem m, bool isImage, Button btn, string restoreLabel, string restoreGlyph)
+    {
+        if (Session is null || string.IsNullOrEmpty(m.RemoteFilePath)) return;
+        btn.IsEnabled = false;
+        btn.Content = BuildButtonContent("复制中…", "\uE895");
+        try
+        {
+            var safeName = string.IsNullOrWhiteSpace(m.FileName) ? $"file_{m.Id}" : Path.GetFileName(m.FileName);
+            var tmp = Path.Combine(Path.GetTempPath(), $"fsend_copy_{m.Id}_{safeName}");
+            using (var net = await Session.Client.DownloadFileStreamAsync(m.RemoteFilePath))
+            using (var fs = File.Create(tmp))
+                await net.CopyToAsync(fs);
+
+            var file = await StorageFile.GetFileFromPathAsync(tmp);
+            var ok = await TrySetClipboardAsync(() =>
+            {
+                var pkg = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+                pkg.SetStorageItems(new List<IStorageItem> { file });
+                if (isImage)
+                    pkg.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
+                return pkg;
+            });
+
+            if (ok)
+            {
+                ShowCopyToast(isImage ? "已复制图片" : "已复制文件");
+                ShowButtonCopiedFeedback(btn, restoreLabel, restoreGlyph);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AddSystemRow("复制失败：" + ex.Message);
+        }
+        finally
+        {
+            btn.IsEnabled = true;
+        }
+        btn.Content = BuildButtonContent(restoreLabel, restoreGlyph);
+    }
+
+    private async Task<bool> TrySetClipboardAsync(Func<DataPackage> buildPackage)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                var pkg = buildPackage();
+                Clipboard.SetContent(pkg);
+                Clipboard.Flush();
+                return true;
+            }
+            catch (System.Runtime.InteropServices.COMException) when (attempt < 4)
+            {
+                await Task.Delay(40);
+            }
+            catch (Exception ex)
+            {
+                AddSystemRow("写入剪贴板失败：" + ex.Message);
+                return false;
+            }
+        }
+        AddSystemRow("剪贴板被其他程序占用，请重试");
+        return false;
+    }
+
+    private async void LoadBubbleThumb(Image img, MessageItem m, CancellationToken ct)
+    {
+        if (Session is null || m.RemoteFilePath is null || ct.IsCancellationRequested) return;
         try
         {
             var stream = await ThumbLoader.Instance.GetAsync(
-                Session.Client.BaseUrl, m.RemoteFilePath, m.Timestamp, CancellationToken.None);
-            if (stream is null) return;
-            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                Session.Client.BaseUrl, m.RemoteFilePath, m.Timestamp, ct);
+            if (stream is null || ct.IsCancellationRequested || _isUnloaded) return;
+            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 360 };
             await bmp.SetSourceAsync(stream);
+            if (ct.IsCancellationRequested || _isUnloaded) return;
             img.Source = bmp;
         }
+        catch (OperationCanceledException) { }
         catch { }
     }
 
@@ -255,12 +737,17 @@ public sealed partial class MessagesPage : Page
             e.Handled = true;
             await SendCurrentAsync();
         }
-        // Ctrl+V 粘贴多媒体
+        // Ctrl+V 粘贴多媒体/文件附件（纯文本交由 TextBox 原生处理，杜绝二次粘贴并支持光标处插入）
         if (e.Key == Windows.System.VirtualKey.V
             && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
         {
-            await HandlePasteAsync();
+            var content = Clipboard.GetContent();
+            if (content.Contains(StandardDataFormats.Bitmap) || content.Contains(StandardDataFormats.StorageItems))
+            {
+                e.Handled = true;
+                await HandlePasteAsync();
+            }
         }
     }
 
@@ -321,37 +808,61 @@ public sealed partial class MessagesPage : Page
             {
                 var streamRef = await content.GetBitmapAsync();
                 var tmp = Path.Combine(Path.GetTempPath(), $"fsend_paste_{DateTime.Now:HHmmssfff}.png");
-                // 写完立即关闭句柄再发送：杀软扫描新文件时会短暂锁定，长持句柄会撞 "being used by another process"
-                long written;
-                using (var src = await streamRef.OpenReadAsync())
-                using (var fs = File.Create(tmp))
+                try
                 {
-                    // 截图工具的位图流 Size 常为 0，不能按 src.Size 一次读——分块 Partial 读到流尽
-                    using var reader = new DataReader(src);
-                    reader.InputStreamOptions = InputStreamOptions.Partial;
-                    var buf = new byte[64 * 1024];
-                    uint loaded;
-                    while ((loaded = await reader.LoadAsync((uint)buf.Length)) > 0)
+                    using (var src = await streamRef.OpenReadAsync())
                     {
-                        var chunk = new byte[loaded];
-                        reader.ReadBytes(chunk);
-                        await fs.WriteAsync(chunk, 0, (int)loaded);
+                        var decoder = await BitmapDecoder.CreateAsync(src);
+                        var pixelData = await decoder.GetPixelDataAsync(
+                            BitmapPixelFormat.Bgra8,
+                            BitmapAlphaMode.Straight,
+                            new BitmapTransform(),
+                            ExifOrientationMode.RespectExifOrientation,
+                            ColorManagementMode.ColorManageToSRgb);
+                        var pixels = pixelData.DetachPixelData();
+
+                        using var mem = new InMemoryRandomAccessStream();
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, mem);
+                        encoder.SetPixelData(
+                            BitmapPixelFormat.Bgra8,
+                            BitmapAlphaMode.Straight,
+                            decoder.OrientedPixelWidth,
+                            decoder.OrientedPixelHeight,
+                            decoder.DpiX > 0 ? decoder.DpiX : 96,
+                            decoder.DpiY > 0 ? decoder.DpiY : 96,
+                            pixels);
+                        await encoder.FlushAsync();
+                        mem.Seek(0);
+
+                        using var fs = File.Create(tmp);
+                        using var netStream = mem.AsStreamForRead();
+                        await netStream.CopyToAsync(fs);
                     }
-                    written = fs.Length;
+
+                    if (!File.Exists(tmp) || new FileInfo(tmp).Length == 0)
+                    {
+                        AddSystemRow("剪贴板里没有可用的图像数据");
+                        return;
+                    }
+                    await SendFilesAsync(new List<string> { tmp });
                 }
-                if (written == 0)
+                finally
                 {
-                    AddSystemRow("剪贴板里没有可用的图像数据");
-                    return;
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
                 }
-                await SendFilesAsync(new List<string> { tmp });
                 return;
             }
-            // 纯文本 → 填入输入框
+            // 纯文本（右键菜单触发）→ 插入至光标或替换选区
             if (content.Contains(StandardDataFormats.Text))
             {
                 var text = await content.GetTextAsync();
-                InputBox.Text += text;
+                if (!string.IsNullOrEmpty(text))
+                {
+                    var sel = InputBox.SelectionStart;
+                    InputBox.SelectedText = text;
+                    InputBox.SelectionStart = sel + text.Length;
+                    InputBox.SelectionLength = 0;
+                }
             }
         }
         catch (Exception ex)
@@ -456,20 +967,24 @@ public sealed partial class MessagesPage : Page
             attachBtn.Content = new TextBlock { Text = $"附件 {pendingFiles.Count} 个" };
         };
         clearBtn.Click += (_, _) => { box.Text = ""; pendingFiles.Clear(); attachBtn.Content = "添加附件"; };
-        box.KeyDown += async (_, ke) =>
+
+        bool sentByShortcut = false;
+        ContentDialog? dialog = null;
+
+        box.KeyDown += (_, ke) =>
         {
             if (ke.Key == Windows.System.VirtualKey.Enter
                 && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
                     .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
             {
                 ke.Handled = true;
-                // 发送并关窗
-                await SendFromFullInput(box.Text.Trim(), pendingFiles);
-                try { (box.XamlRoot.Content as Grid)?.Children.Clear(); } catch { }
+                if (sentByShortcut) return;
+                sentByShortcut = true;
+                dialog?.Hide();
             }
         };
 
-        var dialog = new ContentDialog
+        dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = "全屏输入",
@@ -480,7 +995,7 @@ public sealed partial class MessagesPage : Page
         };
         dialog.Resources["ContentDialogMaxWidth"] = 1100.0;   // 默认弹窗太窄，放宽容纳长文
         var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary)
+        if (sentByShortcut || result == ContentDialogResult.Primary)
             await SendFromFullInput(box.Text.Trim(), pendingFiles);
     }
 
@@ -518,6 +1033,9 @@ public sealed partial class MessagesPage : Page
         try
         {
             await s.Client.DeleteAllMessagesAsync();
+            _currentMessages.Clear();
+            if (_deviceKey is not null)
+                MessageCache.Clear(_deviceKey);
             MsgList.Children.Clear();
         }
         catch (Exception ex)

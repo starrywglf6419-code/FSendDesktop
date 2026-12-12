@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using FSendDesktop.Infrastructure;
 using FSendDesktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using WinRT.Interop;
 
 namespace FSendDesktop.Views;
 
@@ -14,6 +16,18 @@ public sealed partial class ScreenWindow : Window
     private bool _streamOpen;
     private bool _pinned;
     private bool _aspectApplied;
+    private bool _closed;
+    private IntPtr _ownerHwnd;
+    private long _launchGuardUntil;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
 
     // 每 session 单例，避免重复开窗
     private static readonly Dictionary<string, ScreenWindow> Open = new();
@@ -46,17 +60,24 @@ public sealed partial class ScreenWindow : Window
         _probeTimer.Interval = TimeSpan.FromSeconds(2);
         _probeTimer.Tick += async (_, _) => await ProbeAsync();
         _probeTimer.Start();
-        Closed += (_, _) => { _probeTimer.Stop(); Open.Remove(session.Device.ConnectUrl); };
+        Activated += OnWindowActivated;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _launchGuardUntil = 0;
+            _ownerHwnd = IntPtr.Zero;
+            Activated -= OnWindowActivated;
+            _probeTimer.Stop();
+            Open.Remove(session.Device.ConnectUrl);
+            try { Web.Close(); } catch { }
+        };
     }
 
     private async Task ProbeAsync()
     {
         try
         {
-            using var req = new System.Net.Http.HttpClient();
-            req.Timeout = TimeSpan.FromSeconds(2);
-            var body = await req.GetStringAsync($"{_session.Client.BaseUrl}/isScreenStreamOpen");
-            var open = body.Contains("\"code\":0");
+            var open = await _session.Client.IsScreenStreamOpenAsync();
             if (open != _streamOpen)
             {
                 _streamOpen = open;
@@ -121,17 +142,76 @@ public sealed partial class ScreenWindow : Window
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(PinButton, _pinned ? "取消置顶" : "置顶显示");
     }
 
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (_closed) return;
+        if (args.WindowActivationState == WindowActivationState.Deactivated &&
+            _ownerHwnd != IntPtr.Zero &&
+            Environment.TickCount64 <= _launchGuardUntil &&
+            GetForegroundWindow() == _ownerHwnd)
+        {
+            // 仅对抗这一次打开期主窗口误抢前台，随后立即结束保护，避免循环或干扰后续切窗
+            _launchGuardUntil = 0;
+            DispatcherQueue.TryEnqueue(BringSelfToFront);
+        }
+    }
+
+    private void BringSelfToFront()
+    {
+        if (_closed) return;
+        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p &&
+            p.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
+        {
+            p.Restore();
+        }
+        AppWindow.Show();
+        Activate();
+        var hwnd = WindowNative.GetWindowHandle(this);
+        if (hwnd != IntPtr.Zero)
+        {
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+    }
+
+    private void BringToFrontForLaunch(IntPtr ownerHwnd)
+    {
+        _ownerHwnd = ownerHwnd;
+        _launchGuardUntil = Environment.TickCount64 + 800;
+        BringSelfToFront();
+
+        foreach (var delayMs in new[] { 80, 260 })
+        {
+            var timer = DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(delayMs);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                if (_closed || _ownerHwnd == IntPtr.Zero || Environment.TickCount64 > _launchGuardUntil) return;
+                if (GetForegroundWindow() == _ownerHwnd)
+                {
+                    BringSelfToFront();
+                }
+            };
+            timer.Start();
+        }
+    }
+
     public static void Launch(MainWindow owner)
     {
-        if (owner.Session is not { } s) return;
+        if (owner.Session is not { } s)
+        {
+            owner.ShowTopBanner("请先在「连接」页选择设备", Microsoft.UI.Xaml.Controls.InfoBarSeverity.Informational, autoHide: true);
+            return;
+        }
+        var ownerHwnd = WindowNative.GetWindowHandle(owner);
         if (Open.TryGetValue(s.Device.ConnectUrl, out var existing))
         {
-            existing.Activate();
-            existing.AppWindow.Show();
+            existing.BringToFrontForLaunch(ownerHwnd);
             return;
         }
         var w = new ScreenWindow(s);
         Open[s.Device.ConnectUrl] = w;
-        w.Activate();
+        w.BringToFrontForLaunch(ownerHwnd);
     }
 }

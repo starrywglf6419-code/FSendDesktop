@@ -64,4 +64,116 @@ public static class AppState
         PendingFiles = Array.Empty<string>();
         StartupConnectUrl = null;
     }
+
+    // ---------- 轻量页面状态记忆（仅存路径、筛选条件、滚动偏移等纯数据，绝不缓存 UI 控件或 BitmapImage） ----------
+
+    public static FilesPageState FilesState { get; } = new();
+    public static SearchPageState SearchState { get; } = new();
+    public static GalleryPageState GalleryState { get; } = new();
+    public static AlbumsPageState AlbumsState { get; } = new();
+    public static MessagesPageState MessagesState { get; } = new();
+    public static TransfersPageState TransfersState { get; } = new();
+
+    private static string? _currentDeviceKey;
+
+    /// <summary>切换设备时清空过期的设备路径与位置状态。</summary>
+    public static void OnDeviceChanged(string? deviceKey)
+    {
+        if (string.Equals(_currentDeviceKey, deviceKey, StringComparison.OrdinalIgnoreCase))
+            return;
+        _currentDeviceKey = deviceKey;
+        FilesState.Reset();
+        SearchState.Reset();
+        GalleryState.Reset();
+        AlbumsState.Reset();
+        MessagesState.Reset();
+    }
+}
+
+public sealed class FilesPageState
+{
+    public string CurrentPath { get; set; } = "";
+    public string RootTitle { get; set; } = "内部存储";
+    public string? Category { get; set; }
+    public string? SelectedLocationPath { get; set; }
+    public bool GridView { get; set; } = true;
+    public string SortBy { get; set; } = "name";
+    public bool SortAsc { get; set; } = true;
+    public double ScrollOffset { get; set; }
+    public bool? IsSidePaneOpen { get; set; }
+
+    public void Reset()
+    {
+        CurrentPath = "";
+        RootTitle = "内部存储";
+        Category = null;
+        SelectedLocationPath = null;
+        ScrollOffset = 0;
+    }
+}
+
+public sealed class SearchPageState
+{
+    public string Query { get; set; } = "";
+    public bool GridView { get; set; } = true;
+    public string SortBy { get; set; } = "name";
+    public bool SortAsc { get; set; } = true;
+    public double ScrollOffset { get; set; }
+
+    public void Reset()
+    {
+        Query = "";
+        ScrollOffset = 0;
+    }
+}
+
+public sealed class GalleryPageState
+{
+    public string Filter { get; set; } = "all";
+    public string Granularity { get; set; } = "month";
+    public bool CameraOnly { get; set; }
+    public double ScrollOffset { get; set; }
+
+    public void Reset()
+    {
+        Filter = "all";
+        Granularity = "month";
+        CameraOnly = false;
+        ScrollOffset = 0;
+    }
+}
+
+public sealed class AlbumsPageState
+{
+    public string? SelectedAlbumId { get; set; }
+    public string? SelectedAlbumName { get; set; }
+    public double ScrollOffset { get; set; }
+    public string Granularity { get; set; } = "none";   // "none" | "year" | "month" | "day"
+    public string SortBy { get; set; } = "time";        // "time" | "size"
+    public bool SortAsc { get; set; } = false;
+
+    public void Reset()
+    {
+        SelectedAlbumId = null;
+        SelectedAlbumName = null;
+        ScrollOffset = 0;
+    }
+}
+
+public sealed class MessagesPageState
+{
+    public double ScrollOffset { get; set; }
+    public string DraftText { get; set; } = "";
+
+    public void Reset()
+    {
+        ScrollOffset = 0;
+        DraftText = "";
+    }
+}
+
+public sealed class TransfersPageState
+{
+    public string ActiveTab { get; set; } = "upload"; // "upload" | "download"
+    public double ScrollOffset { get; set; }
 }

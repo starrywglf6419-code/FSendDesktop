@@ -28,9 +28,13 @@ public sealed partial class FilesPage : Page
     private bool _gridView = true;
     private string _sortBy = "name";
     private bool _sortAsc = true;
-    private bool _busy;
-    private bool _reloadPending;
-    private bool _initialized;
+    private CancellationTokenSource? _loadCts;
+    private long _loadSeq;
+    private bool _disposed;
+    private bool _suppressNavSelection;
+    private bool _restoringScroll;
+    private bool _sidePaneOpen = true;
+    private const double SideAutoCollapseWidth = 860.0;
     private List<FileItemVM>? _searchResults;
     private readonly SemaphoreSlim _thumbGate = new(4);
 
@@ -45,8 +49,61 @@ public sealed partial class FilesPage : Page
         LocationList.ItemsSource = Locations;
         CategoryList.ItemsSource = Categories;
         BreadcrumbBar.ItemsSource = Breadcrumbs;
+
+        // 恢复轻量视图与排序偏好
+        var st = AppState.FilesState;
+        _gridView = st.GridView;
+        _sortBy = st.SortBy;
+        _sortAsc = st.SortAsc;
+        ViewToggle.IsChecked = !_gridView;
+        GridGrid.Visibility = _gridView ? Visibility.Visible : Visibility.Collapsed;
+        ListGrid.Visibility = _gridView ? Visibility.Collapsed : Visibility.Visible;
+        ViewIcon.Glyph = _gridView ? "\uF0E2" : "\uE8FD";
+        SyncSortMenu();
+
         AddAccelerators();
-        Loaded += async (_, _) => await InitializeAsync();
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
+    }
+
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        _disposed = false;
+        MediaViewerWindow.MediaDeleted -= OnMediaDeleted;
+        MediaViewerWindow.MediaDeleted += OnMediaDeleted;
+        UpdateSidePaneByWidth(ActualWidth);
+        await InitializeAsync();
+    }
+
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
+    {
+        _disposed = true;
+        Interlocked.Increment(ref _loadSeq);
+        CancelActiveLoad();
+        MediaViewerWindow.MediaDeleted -= OnMediaDeleted;
+        var sv = FindScrollViewer(_gridView ? (DependencyObject)GridGrid : ListGrid);
+        if (sv is not null) AppState.FilesState.ScrollOffset = sv.VerticalOffset;
+        Items.Clear();
+        Locations.Clear();
+        Categories.Clear();
+        Breadcrumbs.Clear();
+    }
+
+    private void OnMediaDeleted(string path)
+    {
+        if (_disposed || string.IsNullOrEmpty(path)) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            ThumbLoader.Instance.Invalidate(path);
+            var vm = Items.FirstOrDefault(v => string.Equals(v.Entry.AbsolutePath, path, StringComparison.Ordinal));
+            if (vm is not null)
+            {
+                Items.Remove(vm);
+                EmptyText.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                UpdateCommands();
+            }
+        });
     }
 
     /// <summary>快捷键（对齐官方：Ctrl+A 全选 / Ctrl+D 下载 / Delete 删除 / V 切视图 / Esc 上一级）。</summary>
@@ -55,7 +112,12 @@ public sealed partial class FilesPage : Page
         void Add(VirtualKey k, Action a, bool ctrl = false)
         {
             var acc = new KeyboardAccelerator { Key = k, Modifiers = ctrl ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None };
-            acc.Invoked += (_, _) => a();
+            acc.Invoked += (_, args) =>
+            {
+                if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+                args.Handled = true;
+                a();
+            };
             KeyboardAccelerators.Add(acc);
         }
         Add(VirtualKey.A, () => SelectAll_Click(null, null), ctrl: true);
@@ -97,9 +159,43 @@ public sealed partial class FilesPage : Page
             Categories.Add(new SideEntryVM { Title = "安装包", Glyph = "\uE95A", Category = "apk" });
             Categories.Add(new SideEntryVM { Title = "应用程序", Glyph = "\uE71D", Category = "application" });
 
-            if (Locations.Count > 0)
+            var st = AppState.FilesState;
+            if (st.Category is { Length: > 0 } savedCat)
             {
-                _initialized = true;
+                _suppressNavSelection = true;
+                try
+                {
+                    var catVm = Categories.FirstOrDefault(c => c.Category == savedCat);
+                    if (catVm is not null) CategoryList.SelectedItem = catVm;
+                    _category = savedCat;
+                    _rootTitle = st.RootTitle;
+                }
+                finally { _suppressNavSelection = false; }
+                PathToBreadcrumbs(null);
+                _restoringScroll = st.ScrollOffset > 0;
+                await LoadAsync();
+            }
+            else if (!string.IsNullOrEmpty(st.CurrentPath))
+            {
+                _suppressNavSelection = true;
+                try
+                {
+                    _currentPath = st.CurrentPath;
+                    _rootTitle = st.RootTitle;
+                    _category = null;
+                    if (!string.IsNullOrEmpty(st.SelectedLocationPath))
+                    {
+                        var locVm = Locations.FirstOrDefault(l => l.Path == st.SelectedLocationPath);
+                        if (locVm is not null) LocationList.SelectedItem = locVm;
+                    }
+                }
+                finally { _suppressNavSelection = false; }
+                PathToBreadcrumbs(_currentPath);
+                _restoringScroll = st.ScrollOffset > 0;
+                await LoadAsync();
+            }
+            else if (Locations.Count > 0)
+            {
                 LocationList.SelectedIndex = 0;   // 触发进入内部存储
             }
         }
@@ -140,25 +236,96 @@ public sealed partial class FilesPage : Page
         finally { _compressing = false; }
     }
 
+    // ---------- 侧栏收起/展开与窄宽自适应 ----------
+
+    private void SideToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var next = !_sidePaneOpen;
+        // 若切回与当前宽度自动态一致，解除手动锁定恢复自动响应；否则锁定用户偏好
+        bool autoOpen = ActualWidth <= 0 || ActualWidth >= SideAutoCollapseWidth;
+        AppState.FilesState.IsSidePaneOpen = (next == autoOpen) ? null : next;
+        ApplySidePaneState(next);
+    }
+
+    private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateSidePaneByWidth(e.NewSize.Width);
+
+    private void UpdateSidePaneByWidth(double pageWidth)
+    {
+        if (pageWidth <= 0) return;
+        bool shouldOpen;
+        if (AppState.FilesState.IsSidePaneOpen is { } locked)
+        {
+            if (locked && pageWidth >= SideAutoCollapseWidth)
+                AppState.FilesState.IsSidePaneOpen = null;
+            shouldOpen = locked;
+        }
+        else
+        {
+            shouldOpen = pageWidth >= SideAutoCollapseWidth;
+        }
+        ApplySidePaneState(shouldOpen);
+    }
+
+    private void ApplySidePaneState(bool open)
+    {
+        _sidePaneOpen = open;
+        SidePane.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SideColumn.Width = open ? new GridLength(212) : new GridLength(0);
+        RootGrid.ColumnSpacing = open ? 16 : 0;
+        SideToggleIcon.Glyph = open ? "\uE89F" : "\uE8A0";
+        ToolTipService.SetToolTip(SideToggleButton, open ? "收起侧栏" : "展开侧栏");
+    }
+
+    private void SaveNavState()
+    {
+        var st = AppState.FilesState;
+        st.CurrentPath = _currentPath;
+        st.RootTitle = _rootTitle;
+        st.Category = _category;
+        st.SelectedLocationPath = (LocationList.SelectedItem as SideEntryVM)?.Path;
+        st.GridView = _gridView;
+        st.SortBy = _sortBy;
+        st.SortAsc = _sortAsc;
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject? root)
+    {
+        if (root is null) return null;
+        if (root is ScrollViewer sv) return sv;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var found = FindScrollViewer(VisualTreeHelper.GetChild(root, i));
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
     // ---------- 导航与加载 ----------
 
     private async void LocationList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (LocationList.SelectedItem is not SideEntryVM item) return;
-        CategoryList.SelectedIndex = -1;
+        if (_suppressNavSelection || LocationList.SelectedItem is not SideEntryVM item) return;
+        _suppressNavSelection = true;
+        try { CategoryList.SelectedIndex = -1; } finally { _suppressNavSelection = false; }
         _category = null;
         _searchResults = null;
         _rootTitle = item.Title;
+        AppState.FilesState.ScrollOffset = 0;
         await NavigateAsync(item.Path ?? "/");
     }
 
     private async void CategoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (CategoryList.SelectedItem is not SideEntryVM item) return;
-        LocationList.SelectedIndex = -1;
+        if (_suppressNavSelection || CategoryList.SelectedItem is not SideEntryVM item) return;
+        _suppressNavSelection = true;
+        try { LocationList.SelectedIndex = -1; } finally { _suppressNavSelection = false; }
         _category = item.Category;
         _searchResults = null;
         _rootTitle = item.Title;
+        AppState.FilesState.ScrollOffset = 0;
+        SaveNavState();
         PathToBreadcrumbs(null);
         await LoadAsync();
     }
@@ -166,6 +333,8 @@ public sealed partial class FilesPage : Page
     private async Task NavigateAsync(string path)
     {
         _currentPath = path;
+        AppState.FilesState.ScrollOffset = 0;
+        SaveNavState();
         PathToBreadcrumbs(path);
         await LoadAsync();
     }
@@ -204,33 +373,56 @@ public sealed partial class FilesPage : Page
         await NavigateAsync(crumb.Path);
     }
 
+    private void CancelActiveLoad()
+    {
+        var old = Interlocked.Exchange(ref _loadCts, null);
+        if (old is not null)
+        {
+            try { old.Cancel(); } catch { }
+            old.Dispose();
+        }
+    }
+
     private async Task LoadAsync()
     {
-        Log.Write("FilesPage.LoadAsync", $"enter session_null={Session is null} busy={_busy} path={_currentPath} category={_category}");
-        if (Session is null) return;
-        if (_busy) { _reloadPending = true; return; }   // 忙碌中：标记稍后重载
-        _busy = true;
+        var seq = Interlocked.Increment(ref _loadSeq);
+        var cts = new CancellationTokenSource();
+        var old = Interlocked.Exchange(ref _loadCts, cts);
+        if (old is not null)
+        {
+            try { old.Cancel(); } catch { }
+            old.Dispose();
+        }
+        var ct = cts.Token;
+
+        Log.Write("FilesPage.LoadAsync", $"enter seq={seq} session_null={Session is null} path={_currentPath} category={_category}");
+        if (Session is null || _disposed) return;
+
+        LoadRing.IsActive = true;
         NewFolderButton.IsEnabled = _category is null && _searchResults is null;
         try
         {
             PathResult? result = _category switch
             {
-                "all_photo" => await Session.Client.ListAllPhotosAsync(),
-                "all_video" => await Session.Client.ListAllVideosAsync(),
+                "all_photo" => await Session.Client.ListAllPhotosAsync(ct),
+                "all_video" => await Session.Client.ListAllVideosAsync(ct),
                 "music" => null,
-                "document" => await Session.Client.ListDocumentsAsync(),
-                "zip" => await Session.Client.ListZipsAsync(),
-                "apk" => await Session.Client.ListApksAsync(),
-                "application" => await Session.Client.ListAppsAsync(),
+                "document" => await Session.Client.ListDocumentsAsync(ct),
+                "zip" => await Session.Client.ListZipsAsync(ct),
+                "apk" => await Session.Client.ListApksAsync(ct),
+                "application" => await Session.Client.ListAppsAsync(ct),
                 _ => _searchResults is null
-                    ? await Session.Client.ListPathAsync(_currentPath.Length == 0 ? "/" : _currentPath)
+                    ? await Session.Client.ListPathAsync(_currentPath.Length == 0 ? "/" : _currentPath, ct: ct)
                     : null
             };
+
+            if (_disposed || ct.IsCancellationRequested || _loadSeq != seq) return;
 
             List<FileEntry> children;
             if (_category == "music")
             {
-                var music = await Session.Client.ListMusicAsync();
+                var music = await Session.Client.ListMusicAsync(ct);
+                if (_disposed || ct.IsCancellationRequested || _loadSeq != seq) return;
                 children = music.Cast<FileEntry>().ToList();
             }
             else if (_searchResults is not null)
@@ -245,22 +437,23 @@ public sealed partial class FilesPage : Page
             }
 
             ApplySort(children);
+            if (_disposed || ct.IsCancellationRequested || _loadSeq != seq) return;
             FillItems(children);
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Write("FilesPage.LoadAsync", $"cancelled seq={seq}");
         }
         catch (Exception ex)
         {
-            Log.Write("FilesPage.Load", ex.ToString());
+            if (_disposed || ct.IsCancellationRequested || _loadSeq != seq) return;
+            Log.Error("FilesPage.Load", "加载目录失败", ex);
             ShowEmpty("加载失败：" + ex.Message);
         }
         finally
         {
-            LoadRing.IsActive = false;
-            _busy = false;
-            if (_reloadPending)
-            {
-                _reloadPending = false;
-                await LoadAsync();
-            }
+            if (_loadSeq == seq)
+                LoadRing.IsActive = false;
         }
     }
 
@@ -309,7 +502,22 @@ public sealed partial class FilesPage : Page
         Log.Write("FilesPage.Fill", $"path={_currentPath} category={_category} items={Items.Count}");
         EmptyText.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = "这里什么都没有";
+        SaveNavState();
         UpdateCommands();
+        if (_restoringScroll)
+        {
+            _restoringScroll = false;
+            var targetOffset = AppState.FilesState.ScrollOffset;
+            if (targetOffset > 0)
+            {
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (_disposed) return;
+                    FindScrollViewer(_gridView ? (DependencyObject)GridGrid : ListGrid)
+                        ?.ChangeView(null, targetOffset, null, true);
+                });
+            }
+        }
     }
 
     private void ShowEmpty(string text)
@@ -354,6 +562,7 @@ public sealed partial class FilesPage : Page
         GridGrid.Visibility = _gridView ? Visibility.Visible : Visibility.Collapsed;
         ListGrid.Visibility = _gridView ? Visibility.Collapsed : Visibility.Visible;
         ViewIcon.Glyph = _gridView ? "\uF0E2" : "\uE8FD";
+        SaveNavState();
         UpdateCommands();
     }
 
@@ -362,6 +571,7 @@ public sealed partial class FilesPage : Page
         if (sender is not ToggleMenuFlyoutItem mi) return;
         _sortBy = (string)mi.Tag;
         SyncSortMenu();
+        SaveNavState();
         _ = LoadAsync();
     }
 
@@ -370,6 +580,7 @@ public sealed partial class FilesPage : Page
         if (sender is not ToggleMenuFlyoutItem mi) return;
         _sortAsc = (string)mi.Tag == "asc";
         SyncSortMenu();
+        SaveNavState();
         _ = LoadAsync();
     }
 
@@ -551,69 +762,90 @@ public sealed partial class FilesPage : Page
         panel.Children.Add(label);
         dialog.Closed += (_, _) => cts.Cancel();
 
-        var task = TransferManager.Register("下载", entries.Count == 1 ? entries[0].Name : $"打包 {entries.Count} 项", entries.Sum(e => e.Size));
+        var single = entries.Count == 1 && !entries[0].IsFolder ? entries[0] : null;
+        if (single is null)
+            bar.IsIndeterminate = true;
+
+        // 必须在 UI 线程提前捕获 Client 与 DispatcherQueue，严禁在 Task.Run 后台线程访问 Session/XamlRoot/UI 控件
+        var client = Session.Client;
+        var uiQueue = DispatcherQueue;
+        var task = TransferManager.Register("下载", single is not null ? single.Name : $"打包 {entries.Count} 项", single?.Size ?? 0);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        long lastDone = 0;
 
         try
         {
-            var single = entries.Count == 1 && !entries[0].IsFolder
-                ? entries[0] : null;
             var targetPath = "";
             if (single is not null)
             {
-                targetPath = UniquePath(folder, single.Name);
+                targetPath = TransferHelper.UniquePath(folder, single.Name);
                 label.Text = $"{single.Name} · 0%";
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                using var stream = await Session.Client.DownloadFileStreamAsync(single.AbsolutePath, cts.Token);
-                await using var fs = File.Create(targetPath);
-                long done = 0;
-                var buffer = new byte[256 * 1024];
-                int read;
-                while ((read = await stream.ReadAsync(buffer, cts.Token)) > 0)
+                var remotePath = single.AbsolutePath;
+                var singleName = single.Name;
+                var singleSize = single.Size;
+                lastDone = await Task.Run(async () =>
                 {
-                    await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
-                    done += read;
-                    var pct = done * 100.0 / Math.Max(1, single.Size);
-                    var mbps = done / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
-                    bar.Value = pct;
-                    label.Text = $"{single.Name} · {pct:0.#}% · {mbps:0.#} MB/s";
-                    TransferManager.Update(task, done, sw.Elapsed.TotalSeconds, TransferState.Running);
-                }
+                    await using var stream = await client.DownloadFileStreamAsync(remotePath, cts.Token).ConfigureAwait(false);
+                    return await TransferHelper.SaveStreamWithTempAsync(stream, targetPath, (done, elapsed) =>
+                    {
+                        lastDone = done;
+                        var mbps = done / 1024.0 / 1024 / Math.Max(0.5, elapsed);
+                        uiQueue.TryEnqueue(() =>
+                        {
+                            if (singleSize > 0)
+                            {
+                                var pct = Math.Min(100, done * 100.0 / singleSize);
+                                bar.Value = pct;
+                                label.Text = $"{singleName} · {pct:0.#}% · {mbps:0.#} MB/s";
+                            }
+                            else
+                            {
+                                label.Text = $"{singleName} · 已下载 {done / 1024.0 / 1024:0.##} MB · {mbps:0.#} MB/s";
+                            }
+                        });
+                        TransferManager.Update(task, done, elapsed, TransferState.Running);
+                    }, cts.Token).ConfigureAwait(false);
+                }, cts.Token);
             }
             else
             {
-                label.Text = $"打包 {entries.Count} 项…";
-                var id = await Session.Client.CreateZipDownloadAsync(entries.Select(e => e.AbsolutePath), cts.Token);
+                label.Text = $"正在打包 {entries.Count} 项…";
                 var zipName = $"文件闪传_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
-                targetPath = UniquePath(folder, zipName);
-                using var stream = await Session.Client.DownloadZipStreamAsync(id, cts.Token);
-                await using var fs = File.Create(targetPath);
-                var buffer = new byte[256 * 1024];
-                int read; long total = 0;
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                while ((read = await stream.ReadAsync(buffer, cts.Token)) > 0)
+                targetPath = TransferHelper.UniquePath(folder, zipName);
+                var paths = entries.Select(e => e.AbsolutePath).ToList();
+                lastDone = await Task.Run(async () =>
                 {
-                    await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
-                    total += read;
-                    var mbps = total / 1024.0 / 1024 / Math.Max(0.5, sw.Elapsed.TotalSeconds);
-                    label.Text = $"打包下载 · {total / 1024.0 / 1024:0.##} MB · {mbps:0.#} MB/s";
-                    TransferManager.Update(task, total, sw.Elapsed.TotalSeconds, TransferState.Running);
-                }
+                    var id = await client.CreateZipDownloadAsync(paths, cts.Token).ConfigureAwait(false);
+                    await using var stream = await client.DownloadZipStreamAsync(id, cts.Token).ConfigureAwait(false);
+                    return await TransferHelper.SaveStreamWithTempAsync(stream, targetPath, (done, elapsed) =>
+                    {
+                        lastDone = done;
+                        var mbps = done / 1024.0 / 1024 / Math.Max(0.5, elapsed);
+                        uiQueue.TryEnqueue(() =>
+                        {
+                            label.Text = $"打包下载 · 已下载 {done / 1024.0 / 1024:0.##} MB · {mbps:0.#} MB/s";
+                        });
+                        TransferManager.Update(task, done, elapsed, TransferState.Running);
+                    }, cts.Token).ConfigureAwait(false);
+                }, cts.Token);
             }
             HideDialog(dialog);
             task.TargetPath = targetPath;
-            TransferManager.Update(task, 0, 0, TransferState.Done);
+            TransferManager.Update(task, lastDone, sw.Elapsed.TotalSeconds, TransferState.Done);
             await InfoAsync("下载完成", $"已保存到 {folder}");
         }
         catch (OperationCanceledException)
         {
             HideDialog(dialog);
-            TransferManager.Update(task, 0, 0, TransferState.Cancelled);
+            TransferManager.Update(task, lastDone, sw.Elapsed.TotalSeconds, TransferState.Cancelled);
         }
         catch (Exception ex)
         {
             HideDialog(dialog);
-            TransferManager.Update(task, 0, 0, TransferState.Failed, ex.Message);
-            await InfoAsync("下载失败", ex.Message);
+            var errMsg = TransferHelper.FormatError(ex);
+            Log.Error("Transfer", $"FilesPage download failed [{task.Title}]", ex);
+            TransferManager.Update(task, lastDone, sw.Elapsed.TotalSeconds, TransferState.Failed, errMsg);
+            await InfoAsync("下载失败", errMsg);
         }
     }
 
@@ -668,6 +900,7 @@ public sealed partial class FilesPage : Page
             // 局部移除：全量重建会让长列表滚回开头
             foreach (var e in entries)
             {
+                ThumbLoader.Instance.Invalidate(e.AbsolutePath);
                 var vm = Items.FirstOrDefault(v => v.Entry.AbsolutePath == e.AbsolutePath);
                 if (vm is not null) Items.Remove(vm);
             }
@@ -704,6 +937,7 @@ public sealed partial class FilesPage : Page
         try
         {
             await Session.Client.RenameAsync(entry.AbsolutePath, newName);
+            ThumbLoader.Instance.Invalidate(entry.AbsolutePath);
             await LoadAsync();
         }
         catch (Exception ex)
@@ -816,13 +1050,17 @@ public sealed partial class FilesPage : Page
                     CloseButtonText = "跳过"
                 };
                 var r = await dialog.ShowAsync();
+                if (r == ContentDialogResult.None)
+                {
+                    // 用户选择跳过当前文件，不中止后续文件队列
+                    return -1;
+                }
                 action = r switch
                 {
                     ContentDialogResult.Primary => 1,
                     ContentDialogResult.Secondary => 2,
                     _ => -1
                 };
-                if (r == ContentDialogResult.None) return 3;
             }
         }
     }
@@ -928,32 +1166,59 @@ public sealed partial class FilesPage : Page
     private async void ThumbImage_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
     {
         if (sender is not Image img) return;
-        if (args.NewValue is not FileItemVM vm || vm.IsFolder) return;
-        if (vm.Entry.IsApplication) return;                          // 应用条目绝不加载缩略图
-        if (!FileIcons.IsImage(vm.Entry.Name) || Session is null) return;
+        // 必须第一时间清理复用容器残留的旧图与 Tag，防止文件夹或非图片项错显上一项的缩略图
+        img.Tag = null;
+        img.Source = null;
+        img.Visibility = Visibility.Collapsed;
 
-        var baseUrl = Session.Client.BaseUrl;
+        if (_disposed || args.NewValue is not FileItemVM vm || vm.IsFolder || vm.Entry.IsApplication) return;
+        if (!FileIcons.IsImage(vm.Entry.Name) || Session is not { } session) return;
+
+        var baseUrl = session.Client.BaseUrl;
         var path = vm.Entry.AbsolutePath;
         var ts = vm.Entry.UpdateTimestamp;
         img.Tag = path;
-        img.Source = null;
         try
         {
             await _thumbGate.WaitAsync();
-            if (img.Tag as string != path) return;
-            var stream = await ThumbLoader.Instance.GetAsync(baseUrl, path, ts, CancellationToken.None);
-            if (stream is null) { Log.Write("Thumb", $"加载失败 {path}"); return; }
-            if (img.Tag as string != path) return;
-            var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-            await bmp.SetSourceAsync(stream);
-            if (img.Tag as string == path) img.Source = bmp;
+            try
+            {
+                if (_disposed || img.Tag as string != path ||
+                    img.DataContext is not FileItemVM cur1 || cur1.IsFolder || cur1.Entry.AbsolutePath != path)
+                    return;
+
+                var stream = await ThumbLoader.Instance.GetAsync(baseUrl, path, ts, CancellationToken.None);
+                if (stream is null || _disposed || img.Tag as string != path ||
+                    img.DataContext is not FileItemVM cur2 || cur2.IsFolder || cur2.Entry.AbsolutePath != path)
+                {
+                    if (stream is null) Log.Write("Thumb", $"加载失败 {path}");
+                    return;
+                }
+
+                var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 256 };
+                await bmp.SetSourceAsync(stream);
+                if (!_disposed && img.Tag as string == path &&
+                    img.DataContext is FileItemVM cur3 && !cur3.IsFolder && cur3.Entry.AbsolutePath == path)
+                {
+                    img.Source = bmp;
+                    img.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                _thumbGate.Release();
+            }
         }
         catch (Exception ex) { Log.Write("Thumb", $"异常 {path}: {ex.Message}"); }
-        finally { _thumbGate.Release(); }
     }
 
     private void ThumbImage_Unloaded(object sender, RoutedEventArgs e)
     {
-        if (sender is Image img) { img.Tag = null; img.Source = null; }
+        if (sender is Image img)
+        {
+            img.Tag = null;
+            img.Source = null;
+            img.Visibility = Visibility.Collapsed;
+        }
     }
 }

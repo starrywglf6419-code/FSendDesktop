@@ -29,8 +29,9 @@ public sealed class ThumbLoader : IDisposable
         byte[]? data;
         lock (_gate)
         {
-            if (_cache.TryGetValue(key, out data)) return StreamFromBytesSync(data);
+            _cache.TryGetValue(key, out data);
         }
+        if (data is not null) return await StreamFromBytesAsync(data);
 
         try
         {
@@ -65,13 +66,28 @@ public sealed class ThumbLoader : IDisposable
         }
     }
 
-    /// <summary>同步路径：小尺寸安全写入（调用处持锁，数据已就绪）。</summary>
-    private static IRandomAccessStream StreamFromBytesSync(byte[] data)
+    /// <summary>按路径移除缩略图缓存（删除或重命名后调用）。</summary>
+    public void Invalidate(string path)
     {
-        var s = new InMemoryRandomAccessStream();
-        s.WriteAsync(data.AsBuffer()).AsTask().Wait();
-        s.Seek(0);
-        return s;
+        if (string.IsNullOrEmpty(path)) return;
+        lock (_gate)
+        {
+            var toRemove = new List<string>();
+            foreach (var k in _cache.Keys)
+            {
+                var first = k.IndexOf('|');
+                var last = k.LastIndexOf('|');
+                if (first >= 0 && last > first &&
+                    k.AsSpan(first + 1, last - first - 1).Equals(path.AsSpan(), StringComparison.Ordinal))
+                {
+                    toRemove.Add(k);
+                }
+            }
+            foreach (var k in toRemove)
+            {
+                if (_cache.Remove(k, out var old)) _bytes -= old.Length;
+            }
+        }
     }
 
     private static async Task<IRandomAccessStream> StreamFromBytesAsync(byte[] data)
