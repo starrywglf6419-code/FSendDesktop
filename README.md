@@ -1,6 +1,6 @@
 # FSendDesktop · 文件闪传桌面客户端
 
-原生 **WinUI 3** 文件闪传桌面客户端（.NET 10），完整复刻并增强「网页方案连接手机」的体验，提供局域网高速互联、全功能文件与相册管理、独立媒体查看器、实时屏幕投影及双向文本消息。
+原生 **WinUI 3** 文件闪传桌面客户端（.NET 10），基于文件闪传app开发
 
 [![Release](https://img.shields.io/github/v/release/starrywglf6419-code/FSendDesktop?style=flat-square)](https://github.com/starrywglf6419-code/FSendDesktop/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20(MSIX)-0078D4?style=flat-square)](https://github.com/starrywglf6419-code/FSendDesktop/releases)
@@ -22,43 +22,6 @@
 
 ---
 
-## 目录结构
-
-```text
-FSendDesktop/
-├── global.json                   # .NET 10 SDK 版本锁定 (10.0.401)
-├── src/FSendDesktop/
-│   ├── Views/                    # Connect / Files / Gallery / Albums / MediaViewer / Screen / Messages / Received / Search / Transfers / Settings
-│   ├── ViewModels/               # 页面与设备卡片 ViewModel
-│   ├── Services/                 # FSendClient / DeviceSession / TransferManager / ThumbLoader / MessageCache / AppSettings / UrlGuard
-│   ├── Infrastructure/           # 窗口辅助、托盘菜单、错误服务、相册移动弹窗、日志与格式化工具
-│   ├── Models/                   # 数据模型
-│   └── Assets/                   # 应用图标与 MSIX 全尺寸 MRT 资源
-├── tests/
-│   ├── FSendDesktop.Tests/       # 核心逻辑单元测试
-│   └── ApiSmokeTest/             # 接口冒烟测试
-└── tools/                        # 图标生成与安装辅助脚本
-```
-
----
-
-## 构建、测试与安装
-
 要求：**.NET 10 SDK**（见 `global.json`）。
-
-```powershell
-# 运行单元测试
-dotnet test tests/FSendDesktop.Tests/FSendDesktop.Tests.csproj -c Release
-
-# 编译（解包调试模式）
-dotnet build src/FSendDesktop -c Debug -p:Platform=x64 -p:WindowsPackageType=None -p:EnableMsixTooling=false
-
-# 发布并打包自包含 MSIX
-dotnet publish src/FSendDesktop -c Release -p:Platform=x64
-winapp package src/FSendDesktop/bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/publish `
-  --cert src/FSendDesktop/devcert.pfx --output 文件闪传.msix --self-contained
-```
-
-> **提示**：`winapp package` 需配合 `--self-contained` 使用，避免写入对未预装 `Microsoft.WindowsAppRuntime.2` 环境的框架依赖。
 
 安装：前往 [Releases](https://github.com/starrywglf6419-code/FSendDesktop/releases/latest) 下载 `FSendDesktop_1.3.1.0_x64.msix`，将自签名证书导入 `Cert:\LocalMachine\TrustedPeople` 后通过 `Add-AppxPackage`（或 `tools/install-elevated.ps1`）完成安装。
