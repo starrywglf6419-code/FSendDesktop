@@ -1,6 +1,6 @@
 # FSendDesktop · 文件闪传桌面客户端
 
-原生 **WinUI 3** 文件闪传桌面客户端（.NET 10），基于文件闪传app提供的网页自行开发，仅作网页版平替，不涉及任何逆向修改
+**WinUI 3** 文件闪传桌面客户端（.NET 10），基于文件闪传app提供的网页自行开发，仅作网页版平替，不涉及任何逆向修改
 
 [![Release](https://img.shields.io/github/v/release/starrywglf6419-code/FSendDesktop?style=flat-square)](https://github.com/starrywglf6419-code/FSendDesktop/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20(MSIX)-0078D4?style=flat-square)](https://github.com/starrywglf6419-code/FSendDesktop/releases)
